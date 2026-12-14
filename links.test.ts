@@ -38,7 +38,7 @@ test('local links, source lines and coordinates', async () => {
   })
   assert.deepEqual(target('#abc', '/'), { anchor: 'abc' })
   const links = [{ href: 'a', top: 320, bottom: 340, left: 80, right: 148 }]
-  assert.equal(hit(links, 6, 2, 40, 320), 'a')
+  assert.equal(hit(links, 6, 2, 40, 320)?.href, 'a')
   assert.equal(hit(links, 6, 1, 40, 320), undefined)
   assert.equal((await loadFile(import.meta.dirname)).type, 'directory')
   assert.equal(
@@ -75,5 +75,8 @@ test('answers preserve their original working directories', (t) => {
   )
   const thread = new Thread(file)
   thread.update()
-  assert.deepEqual(thread.bases, ['/a', '/b'])
+  assert.deepEqual(
+    thread.turns.map((t) => t.base),
+    ['/a', '/b'],
+  )
 })

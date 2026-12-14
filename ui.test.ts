@@ -55,7 +55,7 @@ test('context icons and markdown isolation', () => {
   assert.ok(!md.render('<script>alert(1)</script>').includes('<script>'))
 })
 
-import { help, hints, type Action } from './ui.ts'
+import { help, hints, historyKey, type Action } from './ui.ts'
 test('footers share English action names with help and fit narrow panes', () => {
   assert.equal(hints(25, ['tabs', 'close']), 'Tab Switch tab')
   assert.equal(
@@ -70,7 +70,8 @@ test('footers share English action names with help and fit narrow panes', () => 
     'close',
     'theme',
     'pages',
-    'answers',
+    'previous',
+    'next',
     'live',
     'progress',
     'quit',
@@ -115,4 +116,29 @@ test('motion changes the pointer only at target boundaries and never activates a
       disable.includes('?1003l') &&
       disable.includes(']22;\x1b\\'),
   )
+})
+
+test('history clicks follow the visible footer on narrow panes', () => {
+  const keys = ['previous', 'next', 'live'] as const
+  const wide = hints(40, keys)
+  assert.equal(historyKey(wide, 2), '[')
+  assert.equal(historyKey(wide, 13), undefined)
+  assert.equal(historyKey(wide, 14), ']')
+  assert.equal(historyKey(wide, 22), 'f')
+  assert.equal(historyKey(hints(8, keys), 2), ']')
+  assert.equal(historyKey(hints(8, keys), 22), undefined)
+})
+
+import { bodyFrame } from './ui.ts'
+test('preview margins keep graphics clear of controls on short and tall panes', () => {
+  for (const height of [5, 15, 16, 25, 55]) {
+    const { first, rows, inset } = bodyFrame(height)
+    assert.equal(first, height < 16 ? 2 : 3)
+    assert.equal(first + rows - 1, height - inset)
+    assert.ok(
+      place(1, 0, 320, rows * 16, 40, rows, first).startsWith(
+        '\x1b[' + first + ';1H',
+      ),
+    )
+  }
 })

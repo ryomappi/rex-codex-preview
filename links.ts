@@ -11,6 +11,7 @@ type Destination =
   | { anchor: string; path?: string; url?: never }
 
 export type LinkRegion = {
+  turn?: number
   href: string
   left: number
   right: number
@@ -93,7 +94,7 @@ export function hit(
   return links.find(
     ({ left, right, top, bottom }) =>
       px >= left && px < right && py >= top && py < bottom,
-  )?.href
+  )
 }
 export async function loadFile(path: string, page = 1): Promise<LocalDocument> {
   const info = await stat(path)

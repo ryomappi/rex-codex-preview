@@ -9,10 +9,12 @@ const actions = {
   enter: 'Enter Open',
   sessions: 's Sessions',
   scroll: 'Wheel Scroll',
+  overlay: 'v Toggle overlay',
   zoom: 'Cmd+/- Zoom',
   reset: 'Cmd+0 Reset zoom',
   theme: 't Theme',
-  answers: '[ / ] Answers',
+  previous: '[ Previous',
+  next: '] Next',
   pages: '[ / ] Pages',
   live: 'f Go live',
   progress: 'c Progress',
@@ -24,7 +26,12 @@ const actions = {
 }
 
 export type Action = keyof typeof actions
-export function hints(width: number, names: readonly Action[], mode?: string) {
+export function hints(
+  width: number,
+  names: readonly Action[],
+  mode?: string,
+  separator = '  ',
+) {
   const parts = []
   for (const name of names) {
     const label =
@@ -32,9 +39,18 @@ export function hints(width: number, names: readonly Action[], mode?: string) {
       (name === 'theme' && mode
         ? ' (' + mode[0].toUpperCase() + mode.slice(1) + ')'
         : '')
-    if ([...parts, label].join('  ').length <= width) parts.push(label)
+    if ([...parts, label].join(separator).length <= width) parts.push(label)
   }
-  return parts.join('  ')
+  return parts.join(separator)
+}
+
+export function historyKey(footer: string, col: number) {
+  for (const action of ['previous', 'next', 'live'] as const) {
+    const label = actions[action]
+    const start = footer.indexOf(label)
+    if (start >= 0 && col >= start + 2 && col < start + 2 + label.length)
+      return label[0]
+  }
 }
 
 export const help = [
@@ -43,8 +59,8 @@ export const help = [
     [
       ['search', 'view', 'agents', 'clear', 'cancel'],
       ['click', 'enter', 'sessions', 'reload', 'quit'],
-      ['scroll', 'zoom', 'reset', 'theme'],
-      ['answers', 'live', 'progress'],
+      ['scroll', 'zoom', 'reset', 'theme', 'overlay'],
+      ['previous', 'next', 'live', 'progress'],
       ['tabs', 'close', 'pages', 'editor'],
     ] satisfies Action[][]
   ).map((group) => hints(Infinity, group)),
@@ -60,4 +76,10 @@ export function fit(text: string, limit: number, pad = 0) {
     result += c
   }
   return result + ' '.repeat(Math.max(0, pad - used))
+}
+
+// Reserve a blank line inside each bar on normal-height panes.
+export function bodyFrame(rows: number) {
+  const inset = rows >= 16 ? 2 : 1
+  return { inset, first: inset + 1, rows: Math.max(1, rows - inset * 2) }
 }

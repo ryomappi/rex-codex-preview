@@ -67,9 +67,12 @@ export function place(
   height: number,
   cols: number,
   rows: number,
+  first = 2,
 ) {
   return (
-    '\x1b[2;1H\x1b_Ga=p,q=2,C=1,i=' +
+    '\x1b[' +
+    first +
+    ';1H\x1b_Ga=p,q=2,C=1,i=' +
     id +
     ',p=1,x=0,y=' +
     top +

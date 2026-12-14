@@ -1,5 +1,7 @@
+import type { Turn } from './history.ts'
 import { decorate } from './decorate.ts'
-import puppeteer from 'puppeteer-core'
+import { installInteraction, type NativeEvent } from './pane.ts'
+import { webkit } from './webkit.ts'
 import MarkdownIt, { type RendererRule } from 'markdown-it'
 import texmath from 'markdown-it-texmath'
 import katex from 'katex'
@@ -86,45 +88,85 @@ async function documentHTML(
     (_, id: string) => blocks[Number(id)],
   )
 }
-export async function renderer() {
-  const browser = await puppeteer.launch({
-    executablePath:
-      process.env.CHROME_PATH ||
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    headless: true,
-    pipe: true,
-    args: ['--disable-background-networking', '--disable-sync'],
-  })
+async function turnHTML(turn: Turn, id: number, theme: Theme) {
+  const question = turn.question
+    ? '<div class="question"><b>You</b>' +
+      (await documentHTML(turn.question, null, theme)) +
+      '</div>'
+    : ''
+  const answer = await documentHTML(
+    turn.answer || 'Waiting for an answer...',
+    null,
+    theme,
+  )
+  return `<section data-turn="${id}">${question}<div class="author">Codex <span>· ${id + 1}</span></div>${answer}</section>`
+}
+
+export async function renderer(onEvent?: (event: NativeEvent) => void) {
+  const page = await webkit(onEvent)
   try {
-    const page = await browser.newPage()
-    await page.setOfflineMode(true)
     await page.setContent(`<!doctype html><meta charset=utf-8>
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:">
       <style>${styles}</style><main></main>`)
-    await page.evaluate(asset('mermaid/dist/mermaid.min.js') + '\n;void 0')
+    await page.load('(' + installInteraction.toString() + ')()')
+    let mermaidLoaded = false
+    let previous = new Map<Turn, { theme: Theme; html: string; id: number }>()
     return {
-      close: () => browser.close(),
+      close: page.close,
+      attach: page.attach,
+      show: page.show,
       async layout(
-        source: string,
+        source: string | Turn[],
         width: number,
         height: number,
         scale: number,
         font: number,
         theme: Theme = 'dark',
         doc: LocalDocument | null = null,
+        start = 0,
+        native = false,
       ) {
-        await page.setViewport({ width, height, deviceScaleFactor: scale })
+        page.setViewport(width, height, scale)
+        let body: string
+        if (typeof source === 'string')
+          body = await documentHTML(source, doc, theme)
+        else {
+          const next: typeof previous = new Map()
+          const sections = await Promise.all(
+            source.map(async (turn, i) => {
+              const id = start + i
+              const cached = previous.get(turn)
+              const html =
+                cached?.theme === theme && cached.id === id
+                  ? cached.html
+                  : await turnHTML(turn, id, theme)
+              next.set(turn, { theme, html, id })
+              return html
+            }),
+          )
+          previous = next
+          body = sections.join('')
+        }
+        if (!mermaidLoaded && body.includes('<figure>')) {
+          await page.load(asset('mermaid/dist/mermaid.min.js'))
+          mermaidLoaded = true
+        }
         return page.evaluate(
-          async (html, font, theme, highlight) => {
-            document.documentElement.className = theme
-            mermaid.initialize({
-              startOnLoad: false,
-              securityLevel: 'strict',
-              theme: theme === 'dark' ? 'dark' : 'default',
-              suppressErrorRendering: true,
-              flowchart: { useMaxWidth: true },
-              themeVariables: { fontFamily: 'sans-serif' },
-            })
+          async (html, font, theme, highlight, native) => {
+            Object.assign(window, { rexNative: false })
+            window.scrollTo(0, 0)
+            document.documentElement.style.overflow = native ? 'auto' : 'hidden'
+            document.documentElement.className =
+              theme + (native ? ' native' : '')
+            if (html.includes('<figure>'))
+              mermaid.initialize({
+                startOnLoad: false,
+                securityLevel: 'strict',
+                theme: theme === 'dark' ? 'dark' : 'default',
+                suppressErrorRendering: true,
+                flowchart: { useMaxWidth: true },
+                themeVariables: { fontFamily: 'sans-serif' },
+              })
 
             const main = document.getElementsByTagName('main')[0]
             main.style.transform = 'none'
@@ -163,8 +205,12 @@ export async function renderer() {
               const href =
                 a.getAttribute('href') ?? a.getAttribute('data-target')
               if (href === null) continue
+              const section = a.closest('section[data-turn]')
+              const turn = section
+                ? Number(section.getAttribute('data-turn'))
+                : undefined
               for (const { left, right, top, bottom } of a.getClientRects())
-                links.push({ href, left, right, top, bottom })
+                links.push({ href, turn, left, right, top, bottom })
             }
             const anchors: Record<string, number> = Object.create(null)
             for (const node of main.querySelectorAll(
@@ -177,12 +223,26 @@ export async function renderer() {
                   .trim()
                   .replace(/[^\p{L}\p{N} _-]/gu, '')
                   .replace(/ /g, '-')
-              anchors[slug] ??= Math.max(
+              const turn = node
+                .closest('section[data-turn]')
+                ?.getAttribute('data-turn')
+              const key = turn == null ? slug : turn + ':' + slug
+              anchors[key] ??= Math.max(
                 0,
                 Math.floor(node.getBoundingClientRect().top) - 12,
               )
             }
+            Object.assign(window, { rexNative: native })
             return {
+              positions: [
+                ...main.querySelectorAll('main > section[data-turn]'),
+              ].map((section) => ({
+                id: Number(section.getAttribute('data-turn')),
+                top: Math.max(
+                  0,
+                  Math.floor(section.getBoundingClientRect().top) - 12,
+                ),
+              })),
               links,
               anchors,
               width: main.scrollWidth,
@@ -191,38 +251,17 @@ export async function renderer() {
               math: main.querySelectorAll('.katex').length,
             }
           },
-          await documentHTML(source, doc, theme),
+          body,
           font,
           theme,
           doc?.highlight,
+          native,
         )
       },
-      async shot(x: number, y: number, height?: number) {
-        await page.evaluate(
-          (x, y) =>
-            (document.getElementsByTagName('main')[0].style.transform =
-              'translate(' + -x + 'px,' + -y + 'px)'),
-          x,
-          y,
-        )
-        const viewport = page.viewport()
-        if (!viewport) throw Error('Missing preview viewport')
-        return Buffer.from(
-          await page.screenshot({
-            type: 'png',
-            fromSurface: true,
-            ...(height
-              ? {
-                  clip: { x: 0, y: 0, width: viewport.width, height },
-                  captureBeyondViewport: true,
-                }
-              : {}),
-          }),
-        )
-      },
+      shot: page.shot,
     }
   } catch (error) {
-    await browser.close()
+    await page.close()
     throw error
   }
 }

@@ -14,12 +14,15 @@ import {
   remove,
 } from './terminal.ts'
 import { pickerView, pageSize } from './picker-view.ts'
+import { HistoryView } from './history.ts'
 import { SessionPicker, type PickerCommand } from './picker.ts'
 import { sessions, Thread, type Session } from './sessions.ts'
 import { target, openWeb, hit, loadFile, type LocalDocument } from './links.ts'
-import { hints, help, fit } from './ui.ts'
+import { bodyFrame, hints, help, fit, historyKey } from './ui.ts'
 import { findNeovim, canEdit, openNeovim } from './editor.ts'
-import { renderer, type Renderer, type Layout } from './render.ts'
+import type { Renderer, Layout } from './render.ts'
+import { watch, type FSWatcher } from 'node:fs'
+import { trackPane, type NativeEvent, type Pane } from './pane.ts'
 import type { Theme } from './code.ts'
 
 type CodexTab = {
@@ -51,6 +54,10 @@ let mode: Theme | 'auto' = 'auto',
 const theme = () => (mode === 'auto' ? detected : mode)
 let footer = '',
   hoverLabel = ''
+const barColor = () =>
+  theme() === 'light'
+    ? '\x1b[48;2;225;237;247m\x1b[38;2;12;84;98m'
+    : '\x1b[48;2;28;44;60m\x1b[38;2;146;224;219m'
 function bar(row: number, s: string, hover = false) {
   if (row === stdout.rows && !hover) {
     footer = s
@@ -60,9 +67,7 @@ function bar(row: number, s: string, hover = false) {
     '\x1b[' +
       row +
       ';1H' +
-      (theme() === 'light'
-        ? '\x1b[48;2;225;237;247m\x1b[38;2;12;84;98m'
-        : '\x1b[48;2;28;44;60m\x1b[38;2;146;224;219m') +
+      barColor() +
       '\x1b[K ' +
       fit(s, stdout.columns - 2) +
       '\x1b[0m',
@@ -71,7 +76,7 @@ function bar(row: number, s: string, hover = false) {
 let thread: Thread | null = null,
   current: Session,
   browser: Renderer | undefined,
-  index: number | null = null,
+  history = new HistoryView(),
   notes = false
 let x = 0,
   y = 0,
@@ -100,8 +105,25 @@ function notice(message: string) {
 }
 function tabBar(pct: number, status: string) {
   tabButtons = []
-  if (tabs.length <= 1)
-    return bar(1, 'Codex  /  ' + status + '   ' + pct + '%   ' + current.title)
+  if (bodyFrame(stdout.rows).inset === 2) {
+    const surface = theme() === 'light' ? '253;253;255' : '16;21;30'
+    write(
+      '\x1b[48;2;' +
+        surface +
+        'm\x1b[2;1H\x1b[K\x1b[' +
+        (stdout.rows - 1) +
+        ';1H\x1b[K\x1b[0m',
+    )
+  }
+  if (tabs.length <= 1) {
+    const header = stdout.columns >= 48 ? 'Codex   |   ' + status : status
+    return bar(
+      1,
+      stdout.columns > header.length + 12
+        ? header + '   |   ' + current.title
+        : header,
+    )
+  }
   if (stdout.columns < 20) return bar(1, tabs[active].title)
   const slots = Math.max(
     2,
@@ -115,7 +137,7 @@ function tabBar(pct: number, status: string) {
   const ids = [0, ...Array.from({ length: slots - 1 }, (_, i) => start + i)]
   bar(1, '')
   ids.forEach((id, i) => {
-    const from = 1 + i * width
+    const from = 2 + i * width
     const suffix = id ? ' x ' : '   '
     const selected =
       theme() === 'dark'
@@ -131,13 +153,16 @@ function tabBar(pct: number, status: string) {
         'H' +
         (id === active ? selected : normal) +
         ' ' +
-        fit(tabs[id].title, width - 5, width - 4) +
+        fit(tabs[id].title, width - 6, width - 5) +
         suffix +
         '\x1b[0m',
     )
-    tabButtons.push({ id, from, to: from + width - 1 })
+    tabButtons.push({ id, from, to: from + width - 2 })
   })
-  write('\x1b[1;' + (1 + width * slots) + 'H ' + pct + '%')
+  const progress = (pct + '%').padStart(4)
+  write(
+    '\x1b[1;' + (stdout.columns - 4) + 'H' + barColor() + progress + '\x1b[0m',
+  )
 }
 function switchTab(id: number, anchor = '') {
   if (!tabs[id] || loading) return
@@ -163,14 +188,19 @@ function closeTab(id: number) {
   if (active > id) active--
   draw()
 }
-async function follow(link: string | LocalDocument, page = 1) {
+async function follow(link: string | LocalDocument, page = 1, turn?: number) {
   if (loading || !thread) return
   const origin = tabs[active]
   try {
     const reload = typeof link !== 'string'
     const dest = reload
       ? { path: link.path, anchor: link.highlight }
-      : target(link, pageView?.base ?? thread.cwd)
+      : target(
+          link,
+          turn === undefined
+            ? (pageView?.base ?? thread.cwd)
+            : (thread.turns[turn]?.base ?? thread.cwd),
+        )
     if ('url' in dest && dest.url !== undefined) {
       loading = true
       pointer()
@@ -180,8 +210,10 @@ async function follow(link: string | LocalDocument, page = 1) {
     }
     if (dest.path === undefined) {
       if (!layout) return
+      const prefix = turn === undefined ? '' : turn + ':'
       const offset =
-        layout.anchors[dest.anchor.toLowerCase()] ?? layout.anchors[dest.anchor]
+        layout.anchors[prefix + dest.anchor.toLowerCase()] ??
+        layout.anchors[prefix + dest.anchor]
       if (typeof offset !== 'number') throw Error('Heading not found')
       goal = null
       y = offset
@@ -236,7 +268,79 @@ async function editFile(doc: LocalDocument) {
   else draw()
 }
 
+let pane: Pane | undefined,
+  attached: Pane | undefined,
+  native = false
+let stopTracking: (() => void) | undefined
+let retry: NodeJS.Timeout | undefined
+let resizing = false
+function changePane(next?: Pane, pending = false) {
+  resizing = pending
+  clearTimeout(retry)
+  pane = next
+  draw()
+}
+
+function nativeInput(event: NativeEvent) {
+  if (done || !thread || !native) return
+  if (event.type === 'lost') {
+    attached = undefined
+    return void draw()
+  }
+  if (!pageView || loading) return
+  if (event.type === 'link') return void follow(event.href, 1, event.turn)
+  if (event.type === 'key')
+    return void keypress(event.key, {
+      name: event.key.toLowerCase(),
+      shift: event.shift,
+    })
+  if (working) return
+  const dy = event.y - y
+  x = event.x
+  y = event.y
+  const wasLive = history.live,
+    selected = history.selected,
+    start = history.start
+  scrollHistory(dy)
+  if (
+    wasLive !== history.live ||
+    selected !== history.selected ||
+    start !== history.start
+  )
+    draw()
+}
+
+let watcher: FSWatcher | undefined
+let updatePending = false
+let starting: Promise<Renderer> | undefined
+
+function startRenderer() {
+  starting ??= import('./render.ts')
+    .then(({ renderer }) => renderer(nativeInput))
+    .catch((error) => {
+      starting = undefined
+      throw error
+    })
+  return starting
+}
+
+let imageOnly = process.env.REX_PREVIEW_MODE === 'image'
+function trackOverlay() {
+  stopTracking?.()
+  stopTracking = undefined
+  if (process.env.REX_BLOCK && !imageOnly)
+    stopTracking = trackPane(process.env.REX_BLOCK, changePane)
+  else changePane()
+}
+
 function menu() {
+  resizing = false
+  stopTracking?.()
+  clearTimeout(retry)
+  pane = undefined
+
+  watcher?.close()
+  watcher = undefined
   tabs = []
   tabButtons = []
   active = 0
@@ -253,8 +357,17 @@ function choose(item: Session) {
   pageView = null
   current = item
   thread = new Thread(item.file)
+  if (!imageOnly) trackOverlay()
+  try {
+    const fileWatcher = watch(item.file, checkUpdates)
+    fileWatcher.on('error', () => fileWatcher.close())
+    watcher = fileWatcher
+  } catch {
+    // Polling also covers missing or replaced files.
+  }
   write(clear)
-  index = null
+  history = new HistoryView()
+  goal = null
   x = y = 0
   last = cache = ''
   draw()
@@ -262,10 +375,10 @@ function choose(item: Session) {
 let resizeEpoch = 0
 function resize() {
   goal = null
-  pageView = null
+  if (!resizing) pageView = null
   // Use logical cell units: Rex scales the placement with its native font zoom.
   w = Math.max(8, stdout.columns * 8)
-  h = Math.max(16, (stdout.rows - 2) * 16)
+  h = bodyFrame(stdout.rows).rows * 16
   // Match the physical width of a terminal cell to avoid resampling glyphs.
   const epoch = ++resizeEpoch
   execFile(
@@ -370,27 +483,45 @@ async function draw() {
     do {
       v = version
       if (!thread) {
+        if (native && browser) await browser.attach()
+        native = false
+        attached = undefined
         picker()
         continue
       }
-      thread.update()
-      const { answers, note } = thread
-      const showNote = !!note && index === null && (notes || !answers.length)
-      const n =
-        index === null ? answers.length - 1 : clamp(index, answers.length - 1)
+      if (!pageView || !cache) thread.update()
+      const { turns, note } = thread
       const doc = activeFile()
-      const base =
-        doc?.base ?? (showNote ? thread.cwd : (thread.bases[n] ?? thread.cwd))
-      const text = doc
-        ? (doc.text ?? '')
-        : showNote
-          ? note
-          : answers[n] || 'Waiting for an answer...'
-      const status =
-        (index === null ? 'Live' : 'Paused') +
-        '  ' +
-        (showNote ? 'In progress' : n + 1 + '/' + answers.length) +
-        (note && !showNote ? '  ' + hints(Infinity, ['progress']) : '')
+      const showNote =
+        !!note && history.live && (notes || !turns.some((t) => !t.pending))
+      const base = doc?.base ?? thread.cwd
+      const text = doc?.text ?? ''
+      const window = doc ? [] : history.window(turns)
+      const start = history.start
+      if (showNote && !doc) {
+        const pending = window.at(-1)
+        if (pending?.pending)
+          window[window.length - 1] = { ...pending, answer: note }
+        else window.push({ question: '', answer: note, base })
+      }
+      if (!browser) bar(1, 'Codex  /  Starting renderer...')
+      browser ??= await startRenderer()
+      if (done) return
+      if (v !== version) continue
+      if (pane !== attached || (native && !pane)) {
+        attached = pane
+        native = await browser.attach(pane)
+        if (!native && pane) {
+          clearTimeout(retry)
+          retry = setTimeout(() => {
+            attached = undefined
+            draw()
+          }, 1000)
+        }
+        if (v !== version) continue
+      }
+      // Wait for a fresh grid instead of rasterizing every intermediate size.
+      if (resizing) continue
       const palette = theme()
       const key = JSON.stringify([
         w,
@@ -398,27 +529,50 @@ async function draw() {
         scale,
         font,
         palette,
+        native,
         doc?.path,
         doc?.page,
         doc?.highlight,
         text,
+        doc
+          ? null
+          : [start, turns.length, showNote ? note : '', thread.revision],
       ])
-      if (!browser || !layout || cache !== key) {
-        if (!browser) bar(1, 'Codex  /  Starting renderer...')
-        browser ??= await renderer()
-        if (done) {
-          await browser.close()
-          return
-        }
+      if (!layout || cache !== key) {
         const previous = layout
-        const next = await browser.layout(text, w, h, scale, font, palette, doc)
+        const source = doc
+          ? text
+          : window.length
+            ? window
+            : 'Waiting for an answer...'
+        const next = await browser.layout(
+          source,
+          w,
+          h,
+          scale,
+          font,
+          palette,
+          doc,
+          start,
+          native,
+        )
         if (done) return
         if (v !== version && (!thread || doc !== activeFile())) {
           cache = ''
           continue
         }
         layout = next
-        if (previous && text === last && pageView)
+        if (!doc && previous?.positions.length && pageView && !history.jump) {
+          const anchor =
+            previous.positions.findLast((p) => p.top <= y + 12) ??
+            previous.positions[0]
+          const moved = layout.positions.find((p) => p.id === anchor.id)
+          if (moved) {
+            const delta = moved.top - anchor.top
+            y += delta
+            if (goal !== null) goal += delta
+          }
+        } else if (doc && previous && text === last && pageView)
           y = Math.round((y * layout.height) / previous.height)
         tile = null
         cache = key
@@ -430,6 +584,11 @@ async function draw() {
       }
       if (done) return
       if (v !== version) continue
+      if (!doc && history.jump) {
+        y = history.position(layout.positions, y, layout.height, h)
+        x = 0
+        goal = null
+      }
       if (doc?.anchor) {
         const offset =
           layout.anchors[doc.anchor] ?? layout.anchors[doc.anchor.toLowerCase()]
@@ -438,51 +597,73 @@ async function draw() {
       }
       x = clamp(x, layout.width - w)
       y = clamp(y, layout.height - h)
-      // Reuse a tall strip in terminal memory. A wheel tick only moves its crop.
-      let packet = ''
-      if (!tile || tile.x !== x || y < tile.top || y + h > tile.bottom) {
-        const height = Math.max(
-          h,
-          Math.min(layout.height, h * 4, Math.floor(6144 / scale)),
+      if (native) {
+        if (visible) write(remove(visible))
+        visible = 0
+        tile = null
+        await browser.show(x, y)
+        if (v !== version) continue
+      } else {
+        // Reuse a tall strip in terminal memory. A wheel tick only moves its crop.
+        let packet = ''
+        if (!tile || tile.x !== x || y < tile.top || y + h > tile.bottom) {
+          const height = Math.max(
+            h,
+            Math.min(layout.height, h * 4, Math.floor(6144 / scale)),
+          )
+          const top = clamp(
+            y - Math.floor((height - h) / 2),
+            layout.height - height,
+          )
+          const origin = x,
+            renderedScale = scale
+          const png = await browser.shot(x, top, height)
+          if (done) return
+          if (
+            v !== version &&
+            (!thread ||
+              doc !== activeFile() ||
+              origin !== x ||
+              renderedScale !== scale ||
+              y < top ||
+              y + h > top + height ||
+              cache !== key)
+          )
+            continue
+          const id = ++serial
+          packet = upload(png, id)
+          tile = { id, top, bottom: top + height, x }
+        }
+        if (visible && visible !== tile.id) packet += remove(visible)
+        visible = tile.id
+        write(
+          packet +
+            place(
+              tile.id,
+              Math.round((y - tile.top) * scale),
+              w * scale,
+              h * scale,
+              stdout.columns,
+              bodyFrame(stdout.rows).rows,
+              bodyFrame(stdout.rows).first,
+            ),
         )
-        const top = clamp(
-          y - Math.floor((height - h) / 2),
-          layout.height - height,
-        )
-        const origin = x,
-          renderedScale = scale
-        const png = await browser.shot(x, top, height)
-        if (done) return
-        if (
-          v !== version &&
-          (!thread ||
-            doc !== activeFile() ||
-            origin !== x ||
-            renderedScale !== scale ||
-            y < top ||
-            y + h > top + height ||
-            cache !== key)
-        )
-          continue
-        const id = ++serial
-        packet = upload(png, id)
-        tile = { id, top, bottom: top + height, x }
       }
-      if (visible && visible !== tile.id) packet += remove(visible)
-      visible = tile.id
-      write(
-        packet +
-          place(
-            tile.id,
-            Math.round((y - tile.top) * scale),
-            w * scale,
-            h * scale,
-            stdout.columns,
-            stdout.rows - 2,
-          ),
+      const progress = (y + h) / Math.max(layout.height, h)
+      const pct = Math.round(
+        100 *
+          (doc || !turns.length
+            ? progress
+            : Math.min(1, (start + progress * window.length) / turns.length)),
       )
-      const pct = Math.round(((y + h) / Math.max(layout.height, h)) * 100)
       pageView = { base, x, y, links: layout.links }
+      const status =
+        (history.live ? 'Live' : 'Paused') +
+        '  ' +
+        (showNote
+          ? 'In progress'
+          : (turns.length ? history.selected + 1 : 0) + '/' + turns.length) +
+        (note && !showNote ? '  ' + hints(Infinity, ['progress']) : '')
       tabBar(pct, status)
       const width = stdout.columns - 2
       if (doc) {
@@ -501,14 +682,28 @@ async function draw() {
           stdout.rows,
           hints(
             width,
-            ['scroll', 'zoom', 'theme', 'sessions', 'quit', 'answers', 'live'],
+            [
+              'previous',
+              'next',
+              'live',
+              'scroll',
+              'sessions',
+              'quit',
+              'overlay',
+              'zoom',
+              'theme',
+            ],
             mode,
+            width >= 60 ? '   ' : '  ',
           ),
         )
       }
     } while (v !== version && !done)
   } catch (e) {
     if (!done) {
+      if (native && browser) await browser.attach().catch(() => {})
+      native = false
+      attached = undefined
       pageView = null
       tabButtons = []
       tile = null
@@ -527,11 +722,17 @@ async function draw() {
   } finally {
     working = false
     if (!done) pointer()
+    if (updatePending) {
+      updatePending = false
+      checkUpdates()
+    }
   }
 }
 async function quit() {
   if (done) return
   done = true
+  stopTracking?.()
+  clearTimeout(retry)
   clearInterval(timer)
   clearInterval(appearance)
   clearTimeout(frame)
@@ -539,7 +740,9 @@ async function quit() {
   stdin.pause()
   if (visible) write(remove(visible))
   write(disable + clear + '\x1b[?25h\x1b[?1049l')
-  await browser?.close()
+  watcher?.close()
+  const running = await starting?.catch(() => undefined)
+  await running?.close()
 }
 function keypress(str: string | undefined, key: Key) {
   if (done) return
@@ -551,6 +754,10 @@ function keypress(str: string | undefined, key: Key) {
   }
   if (str === 'q' || key.name === 'escape') return quit()
   if (loading) return
+  if (thread && str === 'v' && process.env.REX_BLOCK) {
+    imageOnly = !imageOnly
+    return trackOverlay()
+  }
   if (thread && key.name === 'tab')
     return switchTab(
       (active + (key.shift ? -1 : 1) + tabs.length) % tabs.length,
@@ -583,16 +790,17 @@ function keypress(str: string | undefined, key: Key) {
   }
   if (str === 's' || (!thread && str === 'r')) return menu()
   if (!thread) return
-  const end = thread.answers.length - 1
+  const count = thread.turns.length
   if (str === '[' || str === ']')
-    index = clamp((index ?? end) + (str === '[' ? -1 : 1), end)
-  else if (str === 'f') index = null
-  else if (str === 'c') {
-    notes = !notes
-    index = null
-  } else if (str === 'g') y = 0
-  else if (str === 'G') y = Infinity
-  else if (str === '0') font = 16
+    history.go(history.selected + (str === '[' ? -1 : 1), count)
+  else if (str === 'f' || str === 'c') {
+    if (str === 'c') notes = !notes
+    history.go(count - 1, count, true)
+  } else if (str === 'g' || str === 'G') {
+    if (doc) y = str === 'g' ? 0 : Infinity
+    else
+      history.go(str === 'g' ? 0 : count - 1, count, str === 'G', str === 'G')
+  } else if (str === '0') font = 16
   else if (str === '+' || str === '=' || str === '-')
     font = Math.min(32, Math.max(10, font + (str === '-' ? -2 : 2)))
   else if (str === 'r') cache = ''
@@ -611,6 +819,7 @@ function keypress(str: string | undefined, key: Key) {
     const dy = scroll[key.name ?? '']
     if (!dy) return
     y += dy
+    scrollHistory(dy)
   }
   draw()
 }
@@ -631,12 +840,27 @@ stdin.setRawMode(true)
 keys.on('keypress', keypress)
 let frame: NodeJS.Timeout | undefined,
   goal: number | null = null
+function scrollHistory(dy: number) {
+  if (active || !thread || !layout || !pageView || history.jump) return
+  if (dy < 0) history.live = false
+  const top = clamp(y, layout.height - h)
+  history.scroll(
+    layout.positions,
+    top,
+    layout.height,
+    h,
+    thread.turns.length,
+    dy,
+  )
+}
+
 function animate() {
   frame = undefined
   if (done) return
   if (goal !== null) {
     const gap = goal - y
     y += Math.sign(gap) * Math.ceil(Math.abs(gap) * 0.42)
+    scrollHistory(gap)
     if (y === goal) goal = null
     else frame = setTimeout(animate, 16)
   }
@@ -645,6 +869,10 @@ function animate() {
 // Hover and click share one hit test against the last displayed frame.
 const trackPointer = pointerTracker(write, (col, row) => {
   const doc = activeFile()
+  if (!loading && !done && thread && !doc && row === stdout.rows) {
+    const key = historyKey(footer, col)
+    if (key) return { label: '', run: () => keypress(key, {}) }
+  }
   if (
     !loading &&
     !done &&
@@ -682,8 +910,20 @@ const trackPointer = pointerTracker(write, (col, row) => {
         : { label: 'Switch tab  ' + title, run: () => switchTab(item.id) }
     }
   } else if (pageView) {
-    const href = hit(pageView.links, col, row, pageView.x, pageView.y)
-    if (href) return { label: 'Open  ' + href, run: () => follow(href) }
+    const { first, rows } = bodyFrame(stdout.rows)
+    if (row < first || row >= first + rows) return
+    const link = hit(
+      pageView.links,
+      col,
+      row - first + 2,
+      pageView.x,
+      pageView.y,
+    )
+    if (link)
+      return {
+        label: 'Open  ' + link.href,
+        run: () => follow(link.href, 1, link.turn),
+      }
   }
 })
 function pointer(col?: number, row?: number) {
@@ -710,7 +950,10 @@ function mouse(button: number, col: number, row: number) {
   else if (layout) {
     if (code >= 66 || button & 4)
       x = clamp(x + direction * 36, layout.width - w)
-    else goal = clamp((goal ?? y) + direction * 32, layout.height - h)
+    else {
+      goal = clamp((goal ?? y) + direction * 32, layout.height - h)
+      if (goal === y) scrollHistory(direction)
+    }
   }
   frame ??= setTimeout(animate, 5)
 }
@@ -753,13 +996,17 @@ write(enable)
 refreshTheme()
 stdout.on('resize', resize)
 for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, quit)
-const timer = setInterval(() => {
-  if (!thread || working || active) return
+function checkUpdates() {
+  if (!thread || active || done) return
+  if (working) {
+    updatePending = true
+    return
+  }
   try {
-    const n = thread.answers.length,
+    const n = thread.revision,
       old = thread.note
     thread.update()
-    if (missing || thread.answers.length !== n || old !== thread.note) {
+    if (missing || thread.revision !== n || old !== thread.note) {
       missing = false
       draw()
     }
@@ -769,6 +1016,8 @@ const timer = setInterval(() => {
       draw()
     }
   }
-}, 800)
+}
+const timer = setInterval(checkUpdates, 800)
 if (match) choose(match)
 resize()
+if (!match && list.items.length) startRenderer().catch(() => {})

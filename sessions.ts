@@ -1,3 +1,4 @@
+import type { Turn } from './history.ts'
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -101,9 +102,9 @@ export class Thread {
   private offset = 0
   private pending = ''
   private decoder = new StringDecoder()
-  answers: string[] = []
+  revision = 0
+  turns: Turn[] = []
   cwd = process.cwd()
-  bases: string[] = []
   note = ''
 
   constructor(file: string) {
@@ -114,9 +115,9 @@ export class Thread {
     this.offset = 0
     this.pending = ''
     this.decoder = new StringDecoder()
-    this.answers = []
+    this.revision++
+    this.turns = []
     this.cwd = process.cwd()
-    this.bases = []
     this.note = ''
   }
 
@@ -156,13 +157,16 @@ export class Thread {
           if (
             row.type !== 'response_item' ||
             p.type !== 'message' ||
-            p.role !== 'assistant' ||
+            (p.role !== 'assistant' && p.role !== 'user') ||
             !Array.isArray(p.content)
           )
             continue
+          const user = p.role === 'user'
           const text = p.content
             .flatMap((c: unknown) =>
-              record(c) && c.type === 'output_text' && typeof c.text === 'string'
+              record(c) &&
+              c.type === (user ? 'input_text' : 'output_text') &&
+              typeof c.text === 'string'
                 ? [c.text]
                 : [],
             )
@@ -170,10 +174,32 @@ export class Thread {
             .replace(/<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/g, '')
             .trim()
           if (!text) continue
-          if (p.phase === 'commentary') this.note = text
+          const last = this.turns.at(-1)
+          if (user) {
+            if (
+              /^(?:# AGENTS\.md instructions|<(?:environment_context|skill|permissions instructions|guardian_[\w_]+|node_repl_review_evidence|send_user_message_question_reply|turn_aborted|subagent_notification)\b)/.test(
+                text,
+              )
+            )
+              continue
+            const question = last?.pending
+              ? last.question + '\n\n' + text
+              : text
+            if (last?.pending) this.turns.pop()
+            this.revision++
+            this.turns.push({
+              question,
+              answer: '',
+              base: this.cwd,
+              pending: true,
+            })
+            this.note = ''
+          } else if (p.phase === 'commentary') this.note = text
           else if (!p.phase || p.phase === 'final_answer') {
-            this.answers.push(text)
-            this.bases.push(this.cwd)
+            const question = last?.pending ? last.question : ''
+            if (last?.pending) this.turns.pop()
+            this.revision++
+            this.turns.push({ question, answer: text, base: this.cwd })
             this.note = ''
           }
         }

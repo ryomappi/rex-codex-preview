@@ -81,21 +81,52 @@ blockquote {
   color: #afc1d4;
 }
 table {
-  border-collapse: collapse;
-  font-size: 0.92em;
+  --rule: #334155;
+  --heading: #223347;
+  --stripe: #182232;
+  --row-hover: #203747;
+  width: 100%;
+  border-spacing: 0;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 1.15em 0 1.4em;
+  font-size: 0.94em;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.light table {
+  --rule: #d2dce7;
+  --heading: #e5eef7;
+  --stripe: #f4f7fb;
+  --row-hover: #e5f4f4;
 }
 td,
 th {
-  border: 1px solid #384458;
   text-align: left;
-  padding: 0.45em 0.75em;
-}
-th,
-tr:nth-child(even) {
-  background: #1a2433;
+  vertical-align: top;
+  padding: 0.68em clamp(0.55em, 1.6vw, 1em);
+  min-width: 3em;
+  overflow-wrap: anywhere;
 }
 th {
-  color: #97e2d6;
+  vertical-align: middle;
+  background: var(--heading);
+  color: #b1ede4;
+  font-weight: 650;
+}
+td {
+  border-top: 1px solid var(--rule);
+}
+tbody tr:nth-child(even) {
+  background: var(--stripe);
+}
+html.native tbody tr:hover {
+  background: var(--row-hover);
+}
+table code {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 ul,
 ol {
@@ -124,14 +155,14 @@ html.light {
   background: #eaf1f7;
   color: #096658;
 }
-.light :is(pre, figure, th, tr:nth-child(even), .snippet) {
+.light :is(pre, figure, .snippet) {
   background: #f1f5fa;
 }
 .light pre code {
   background: none;
   color: #23324a;
 }
-.light :is(td, th, hr, header) {
+.light :is(hr, header) {
   border-color: #d3dce6;
 }
 .light :is(th, li::marker) {
@@ -315,4 +346,54 @@ main:has(> .source:only-child) {
 .code-row.focus-line {
   background: #388bfc24;
   box-shadow: inset 3px 0 #388bfc;
+}
+
+section[data-turn] {
+  display: flow-root;
+}
+section[data-turn] + section[data-turn] {
+  margin-top: 1.8em;
+}
+.question {
+  background: #1b2a3d;
+  border-radius: 14px;
+  padding: 0.8em 1em;
+  margin: 0 0 1.3em 6%;
+}
+.question > b:first-child,
+.author {
+  color: #75dad0;
+  font-weight: 650;
+  font-size: 0.88em;
+}
+.question > b:first-child {
+  color: #9dc8ff;
+}
+.author span {
+  font-weight: 400;
+  color: #96a6b9;
+}
+.question > :nth-child(2),
+.author + * {
+  margin-top: 0.4em;
+}
+.question > :last-child {
+  margin-bottom: 0;
+}
+.light .question {
+  background: #eaf2fb;
+}
+.light .question > b:first-child {
+  color: #245e9b;
+}
+.light .author {
+  color: #096a67;
+}
+.light .author span {
+  color: #526780;
+}
+
+a[href],
+[data-target] {
+  cursor: pointer;
 }
