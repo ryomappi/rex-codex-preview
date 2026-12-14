@@ -46,3 +46,14 @@ export const help = [
     ['tabs', 'close', 'pages', 'editor'],
   ].map((group) => hints(Infinity, group)),
 ].join('\n')
+
+export function fit(text, limit, pad = 0) {
+  let result = '', used = 0
+  for (const c of text.replace(/[\p{Cc}\p{Cf}]/gu, ' ')) {
+    const cells = c.codePointAt(0) > 127 ? 2 : 1
+    if (used + cells > limit) break
+    used += cells
+    result += c
+  }
+  return result + ' '.repeat(Math.max(0, pad - used))
+}

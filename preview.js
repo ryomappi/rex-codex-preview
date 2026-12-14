@@ -16,7 +16,7 @@ import {
 import { SessionPicker } from './picker.js'
 import { sessions, Thread } from './sessions.js'
 import { target, openWeb, hit, loadFile } from './links.js'
-import { hints, help } from './ui.js'
+import { hints, help, fit } from './ui.js'
 import { findNeovim, canEdit, openNeovim } from './editor.js'
 import { renderer } from './render.js'
 
@@ -25,17 +25,6 @@ const editorHint = hints(Infinity, ['editor'])
 const write = (s) => stdout.write(s)
 const clear = '\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J\x1b[H'
 const clamp = (x, max) => Math.max(0, Math.min(x, max))
-const clean = (s) => s.replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-function label(s, width = stdout.columns - 2) {
-  let left = width,
-    out = ''
-  for (const c of clean(s)) {
-    left -= c.codePointAt(0) > 127 ? 2 : 1
-    if (left < 0) break
-    out += c
-  }
-  return out
-}
 let visible = 0
 let mode = 'auto',
   detected = 'dark',
@@ -59,7 +48,7 @@ function bar(row, s, hover = false) {
         ? '\x1b[48;2;225;237;247m\x1b[38;2;12;84;98m'
         : '\x1b[48;2;28;44;60m\x1b[38;2;146;224;219m') +
       '\x1b[K ' +
-      label(s) +
+      fit(s,stdout.columns-2) +
       '\x1b[0m',
   )
 }
@@ -109,14 +98,6 @@ function tabBar(pct, status) {
   ids.forEach((id, i) => {
     const from = 1 + i * width
     const suffix = id ? ' x ' : '   '
-    let title = '',
-      used = 0
-    for (const c of clean(tabs[id].title)) {
-      const size = c.codePointAt(0) > 127 ? 2 : 1
-      if (used + size > width - 5) break
-      title += c
-      used += size
-    }
     const selected =
       theme() === 'dark'
         ? '\x1b[48;2;37;112;112m\x1b[97m'
@@ -131,8 +112,7 @@ function tabBar(pct, status) {
         'H' +
         (id === active ? selected : normal) +
         ' ' +
-        title +
-        ' '.repeat(Math.max(0, width - used - 4)) +
+        fit(tabs[id].title,width-5,width-4) +
         suffix +
         '\x1b[0m',
     )
@@ -325,7 +305,7 @@ function picker() {
         surface +
         style +
         '\x1b[K ' +
-        label(text) +
+        fit(text,width) +
         '\x1b[0m',
     )
   const view = list.tree ? 'Folders' : 'Recent'
@@ -338,7 +318,7 @@ function picker() {
   bar(1, header + '   ' + count + (width >= 49 ? ' sessions' : ''))
   const query = list.query
   const tail = Array.from(
-    label(Array.from(query).reverse().join(''), Math.max(1, width - 12)),
+    fit(Array.from(query).reverse().join(''), Math.max(1, width - 12)),
   )
     .reverse()
     .join('')
@@ -372,13 +352,8 @@ function picker() {
       ? ''
       : (item.kind && item.kind !== item.title ? '[' + item.kind + '] ' : '') +
         item.title
-    const project = label(item.project || '', 14)
-    const cells = Array.from(project).reduce(
-      (n, c) => n + (c.codePointAt(0) > 127 ? 2 : 1),
-      0,
-    )
     const context =
-      !list.tree && width >= 60 ? project + ' '.repeat(16 - cells) : ''
+      !list.tree && width >= 60 ? fit(item.project,14,16) : ''
     const text = item.group
       ? (item.closed ? '+ ' : '- ') + '(' + item.count + ') ' + item.folder
       : (list.tree ? '  |  ' : '') + item.stamp + '  ' + context + title
