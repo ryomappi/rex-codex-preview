@@ -16,8 +16,8 @@ macOS で Rex の `rex` コマンド、Node.js 24 以上（npm 付き）、Xcode
 - **設定の競合**　同名の別コマンドや、`init.lua` 内に直接書かれた `⌘⇧M` の別の割り当てを検出すると停止します。Lua で動的に生成した割り当てまでは判定できません。設定を自分で管理する場合は末尾の手動手順を参照してください。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/sample.png">
-  <img src="docs/sample-light.png" alt="ライトとダークに対応したMarkdown表示" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/sample.png">
+  <img src="assets/sample-light.png" alt="ライトとダークに対応したMarkdown表示" width="560">
 </picture>
 
 ## 会話を探す
@@ -88,7 +88,7 @@ macOS で Rex の `rex` コマンド、Node.js 24 以上（npm 付き）、Xcode
 1. このディレクトリで `npm ci --ignore-scripts` を実行します。Node.js が TypeScript を直接実行します。初回起動時に WebKit 用の Swift ヘルパーを自動コンパイルし、次回からは `node_modules/.cache/rex-preview/` に保存した実行ファイルを使います。
 2. `mkdir -p ~/.local/bin ~/.config/rex` を実行し、`ln -s "$PWD/preview.ts" ~/.local/bin/rex-preview` で登録します。
 3. rex.lua の内容を ~/.config/rex/init.lua に一度だけ追加し、`rex config check` と `rex config reload` を実行します。キーを変更する場合は init.lua の rex.bind を編集します。
-4. `npm run typecheck` で型を、`npm test` でログ処理や端末操作を、`npm run smoke` で図と数式の描画を検証します。後者は docs/sample.png と docs/sample-light.png を更新します。
+4. `npm run typecheck` で型を、`npm test` でログ処理や端末操作を、`npm run smoke` で図と数式の描画を検証します。後者は assets/sample.png と assets/sample-light.png を更新します。
 
 解除する場合は init.lua から該当の rex.action と rex.bind を取り除いて `rex config reload` を実行し、~/.local/bin/rex-preview のシンボリックリンクを削除します。
 

@@ -46,7 +46,7 @@ test('local links, source lines and coordinates', async () => {
     'markdown',
   )
   assert.equal(
-    (await loadFile(join(import.meta.dirname, '../docs/sample.png'))).type,
+    (await loadFile(join(import.meta.dirname, '../assets/sample.png'))).type,
     'image',
   )
 })

@@ -74,7 +74,7 @@ try {
     assert.equal(png.readUInt32BE(20), sampleHeight)
     writeFileSync(
       new URL(
-        theme === 'dark' ? '../docs/sample.png' : '../docs/sample-light.png',
+        theme === 'dark' ? '../assets/sample.png' : '../assets/sample-light.png',
         import.meta.url,
       ),
       png,
