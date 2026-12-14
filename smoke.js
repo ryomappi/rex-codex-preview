@@ -1,0 +1,35 @@
+import { renderer } from './render.js'
+import { writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+const r = await renderer()
+const source = [
+  '# Codex  /  Markdown Preview',
+  '日本語と **太字**、数式 $E=mc^2$、[関連資料](https://example.org)',
+  '`src/main.ts:21`  `~/project/`  `config.json`  `⌘ + Shift + M`',
+  '> [!TIP]\n> 図や表もホイールでスクロールできます。',
+  '- [x] データの読み込み\n- [ ] レポートを生成',
+  '~~~mermaid\nflowchart LR\n A[入力] --> B{判定} --> C[(保存)]\n~~~',
+  '|項目|描画|\n|---|---|\n|数式|\\(x^2\\)|',
+  '~~~js\nconst x = 42\n~~~',
+].join('\n\n')
+try {
+  for (const theme of ['dark', 'light']) {
+    const stats = await r.layout(source, 560, 320, 1, 16, theme)
+    assert.ok(stats.links.some((l) => l.href === 'https://example.org'))
+    assert.ok(stats.links.some((l) => l.href === 'src/main.ts:21'))
+    console.log(theme, stats.links.length, 'link regions')
+    const png = await r.shot(0, 0, stats.height)
+    assert.equal(png.readUInt32BE(20), stats.height)
+    writeFileSync(
+      new URL(
+        theme === 'dark' ? './sample.png' : './sample-light.png',
+        import.meta.url,
+      ),
+      png,
+    )
+    assert.equal(stats.diagrams, 1)
+    assert.equal(stats.math, 2)
+  }
+} finally {
+  await r.close()
+}

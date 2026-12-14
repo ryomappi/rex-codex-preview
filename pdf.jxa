@@ -1,0 +1,14 @@
+// Render a single page with macOS PDFKit. Arguments are passed as data.
+ObjC.import('PDFKit')
+ObjC.import('AppKit')
+function run(args) {
+  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(args[0]))
+  const pages = Number(doc.pageCount)
+  const index = Number(args[1]) - 1
+  if (!(index >= 0 && index < pages)) throw Error('PDF page unavailable')
+  const page = doc.pageAtIndex(index)
+  const img = page.thumbnailOfSizeForBox($.NSMakeSize(1800,2400), 1)
+  const bitmap = $.NSBitmapImageRep.imageRepWithData(img.TIFFRepresentation)
+  const data = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG,$.NSDictionary.dictionary)
+  return JSON.stringify({pages,image:ObjC.unwrap(data.base64EncodedStringWithOptions(0))})
+}
