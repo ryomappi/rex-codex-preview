@@ -29,6 +29,27 @@ try {
     )
     assert.equal(stats.diagrams, 1)
     assert.equal(stats.math, 2)
+    const long =
+      '/* test\n * continued */\nconst message = "' +
+      '長い文字列'.repeat(35) +
+      '"\n\nreturn message'
+    const file = await r.layout(long, 360, 260, 1.75, 16, theme, {
+      type: 'source',
+      lang: 'ts',
+      highlight: 'L3',
+    })
+    assert.equal(file.width, 360)
+    assert.ok(file.anchors.L5 > file.anchors.L3 + 60)
+    const block = await r.layout(
+      '~~~ts\n' + long + '\n~~~',
+      360,
+      260,
+      1.75,
+      16,
+      theme,
+    )
+    assert.equal(block.width, 360)
+    assert.equal((await r.shot(0, 0)).readUInt32BE(16), 630)
   }
 } finally {
   await r.close()

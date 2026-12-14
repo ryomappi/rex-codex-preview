@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core'
 import MarkdownIt from 'markdown-it'
 import texmath from 'markdown-it-texmath'
 import katex from 'katex'
-import hljs from 'highlight.js/lib/common'
+import { codeBlock } from './code.js'
 import { readFileSync } from 'node:fs'
 
 const asset = (name) =>
@@ -19,35 +19,27 @@ const styles =
           ).toString('base64') +
           ')'
         : 'url("")',
-  ) +
-  '@scope (html.dark) {' +
-  asset('highlight.js/styles/github-dark.css') +
-  '} @scope (html.light) {' +
-  asset('highlight.js/styles/github.css') +
-  '}' +
-  readFileSync(new URL('./style.css', import.meta.url), 'utf8')
+  ) + readFileSync(new URL('./style.css', import.meta.url), 'utf8')
 const md = new MarkdownIt({
   linkify: true,
-  highlight(code, lang) {
-    if (lang && hljs.getLanguage(lang))
-      return hljs.highlight(code, { language: lang }).value
-    return ''
-  },
 }).use(texmath, {
   engine: katex,
   delimiters: ['dollars', 'brackets', 'gitlab'],
   katexOptions: { trust: false, maxSize: 20 },
 })
-const fence = md.renderer.rules.fence
-md.renderer.rules.fence = (tokens, i, ...rest) =>
-  tokens[i].info.trim() === 'mermaid'
-    ? '<figure><pre>' +
-      md.utils.escapeHtml(tokens[i].content) +
-      '</pre></figure>'
-    : fence(tokens, i, ...rest)
+function block(tokens, i, opts, env) {
+  const { content, info } = tokens[i]
+  const lang = info.trim().split(/\s/)[0]
+  if (lang === 'mermaid')
+    return '<figure><pre>' + md.utils.escapeHtml(content) + '</pre></figure>'
+  const id = env.blocks.push(codeBlock(content, lang, env.theme)) - 1
+  return '<code-slot data-id="' + id + '"></code-slot>'
+}
+md.renderer.rules.fence = block
+md.renderer.rules.code_block = block
 decorate(md)
 
-function documentHTML(source, doc) {
+async function documentHTML(source, doc, theme) {
   const esc = md.utils.escapeHtml
   if (doc?.type === 'image')
     return '<img class="local" src="' + esc(doc.src) + '">'
@@ -68,29 +60,14 @@ function documentHTML(source, doc) {
         .join('') +
       (doc.truncated ? '<p>Showing the first 2,000 entries</p>' : '')
     )
-  if (doc?.type === 'source') {
-    const code =
-      source.length < 200000 && doc.lang && hljs.getLanguage(doc.lang)
-        ? hljs.highlight(source, { language: doc.lang }).value
-        : esc(source)
-    return (
-      '<pre class="source"><code>' +
-      code
-        .split('\n')
-        .map(
-          (line, i) =>
-            '<span class="ln" id="L' +
-            (i + 1) +
-            '">' +
-            (i + 1) +
-            '</span>' +
-            line,
-        )
-        .join('\n') +
-      '</code></pre>'
-    )
-  }
-  return md.render(source)
+  if (doc?.type === 'source') return codeBlock(source, doc.lang, theme, true)
+  const env = { blocks: [], theme }
+  const html = md.render(source, env)
+  const blocks = await Promise.all(env.blocks)
+  return html.replace(
+    /<code-slot data-id="(\d+)"><\/code-slot>/g,
+    (_, id) => blocks[id],
+  )
 }
 export async function renderer() {
   const browser = await puppeteer.launch({
@@ -121,7 +98,7 @@ export async function renderer() {
       ) {
         await page.setViewport({ width, height, deviceScaleFactor: scale })
         return page.evaluate(
-          async (html, font, theme) => {
+          async (html, font, theme, highlight) => {
             document.documentElement.className = theme
             mermaid.initialize({
               startOnLoad: false,
@@ -136,6 +113,11 @@ export async function renderer() {
             main.style.transform = 'none'
             main.style.fontSize = font + 'px'
             main.innerHTML = html
+            if (highlight)
+              document
+                .getElementById(highlight)
+                ?.closest('.code-row')
+                ?.classList.add('focus-line')
             let i = 0
             for (const figure of main.querySelectorAll('figure')) {
               try {
@@ -166,7 +148,9 @@ export async function renderer() {
                 links.push({ href, left, right, top, bottom })
             }
             const anchors = Object.create(null)
-            for (const node of main.querySelectorAll('h1,h2,h3,h4,h5,h6,.ln')) {
+            for (const node of main.querySelectorAll(
+              'h1,h2,h3,h4,h5,h6,.ln[id]',
+            )) {
               const slug =
                 node.id ||
                 node.textContent
@@ -188,9 +172,10 @@ export async function renderer() {
               math: main.querySelectorAll('.katex').length,
             }
           },
-          documentHTML(source, doc),
+          await documentHTML(source, doc, theme),
           font,
           theme,
+          doc?.highlight,
         )
       },
       async shot(x, y, height) {

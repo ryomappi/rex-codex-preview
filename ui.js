@@ -1,5 +1,10 @@
 // Keep action names and key notation identical in the footer and CLI help.
 const actions = {
+  search: '/ Search',
+  view: 'Tab View',
+  agents: 'a Agents',
+  clear: 'Ctrl+U Clear',
+  cancel: 'Esc Cancel',
   click: 'Click Open',
   enter: 'Enter Open',
   sessions: 's Sessions',
@@ -12,6 +17,7 @@ const actions = {
   live: 'f Go live',
   progress: 'c Progress',
   tabs: 'Tab Switch tab',
+  editor: 'n Neovim',
   close: 'w Close tab',
   reload: 'r Reload',
   quit: 'q Quit',
@@ -33,9 +39,10 @@ export function hints(width, names, mode) {
 export const help = [
   'rex-preview [--pick | THREAD_ID]',
   ...[
+    ['search', 'view', 'agents', 'clear', 'cancel'],
     ['click', 'enter', 'sessions', 'reload', 'quit'],
     ['scroll', 'zoom', 'reset', 'theme'],
     ['answers', 'live', 'progress'],
-    ['tabs', 'close', 'pages'],
+    ['tabs', 'close', 'pages', 'editor'],
   ].map((group) => hints(Infinity, group)),
 ].join('\n')
