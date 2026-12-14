@@ -1,10 +1,12 @@
-export const enable = '\x1b[?1000h\x1b[?1006h\x1b[?2031h'
-export const disable = '\x1b[?2031l\x1b[?1006l\x1b[?1000l'
+import { StringDecoder } from 'node:string_decoder'
+export const enable = '\x1b[?1003h\x1b[?1006h\x1b[?2031h'
+export const disable = '\x1b]22;\x1b\\\x1b[?2031l\x1b[?1006l\x1b[?1003l'
 export const query = '\x1b]11;?\x07'
 export function inputParser(keys, mouse, theme) {
+  const decoder = new StringDecoder()
   let pending = ''
   return (chunk) => {
-    pending += chunk.toString()
+    pending += typeof chunk === 'string' ? chunk : decoder.write(chunk)
     while (pending) {
       const match = pending.match(/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/)
       if (match) {
@@ -73,4 +75,22 @@ export function place(id, top, width, height, cols, rows) {
 }
 export function remove(id) {
   return '\x1b_Ga=d,d=I,i=' + id + ',q=2;\x1b\\'
+}
+
+// OSC 22 changes the mouse pointer independently of the terminal text cursor.
+export function pointerTracker(write, actionAt) {
+  let col,
+    row,
+    pointing = false
+  return function update(c = col, r = row) {
+    col = c
+    row = r
+    if (col === undefined) return
+    const action = actionAt(col, row)
+    if (Boolean(action) !== pointing) {
+      pointing = Boolean(action)
+      write(pointing ? '\x1b]22;pointer\x1b\\' : '\x1b]22;default\x1b\\')
+    }
+    return action
+  }
 }

@@ -83,3 +83,36 @@ test('footers share English action names with help and fit narrow panes', () => 
   }
   assert.doesNotMatch(help, /[^\x20-\x7e\n]/)
 })
+
+import { enable, disable, pointerTracker } from './terminal.js'
+test('motion changes the pointer only at target boundaries and never activates a link', () => {
+  const out = []
+  let clicked = 0,
+    offset = 0
+  const track = pointerTracker(
+    (s) => out.push(s),
+    (c, r) => (r + offset === 3 && c < 10 ? () => clicked++ : undefined),
+  )
+  const feed = inputParser(
+    () => {},
+    (button, c, r) => {
+      const action = track(c, r)
+      if (button === 0) action?.()
+    },
+    () => {},
+  )
+  feed('\x1b[<35;4;3M\x1b[<35;5;3M\x1b[<32;6;3M')
+  assert.equal(clicked, 0)
+  assert.deepEqual(out, ['\x1b]22;pointer\x1b\\'])
+  offset = 1
+  track()
+  assert.equal(out.at(-1), '\x1b]22;default\x1b\\')
+  feed('\x1b[<0;4;2M\x1b[<0;4;2m\x1b[<35;10;2M')
+  assert.equal(clicked, 1)
+  assert.equal(out.length, 4)
+  assert.ok(
+    enable.includes('?1003h') &&
+      disable.includes('?1003l') &&
+      disable.includes(']22;\x1b\\'),
+  )
+})

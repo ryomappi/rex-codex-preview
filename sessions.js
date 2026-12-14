@@ -4,6 +4,36 @@ import { homedir } from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 const home = process.env.CODEX_HOME || join(homedir(), '.codex')
 const root = join(home, 'sessions')
+// Read only the first record. A rollout can contain hundreds of MB of tool output.
+export function metadata(file) {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const buffer = Buffer.allocUnsafe(65536)
+    let used = 0
+    while (used < buffer.length) {
+      const n = fs.readSync(fd, buffer, used, buffer.length - used, null)
+      if (!n) break
+      used += n
+      if (buffer.subarray(0, used).includes(10)) break
+    }
+    const end = buffer.subarray(0, used).indexOf(10)
+    const row = JSON.parse(buffer.toString('utf8', 0, end < 0 ? used : end))
+    if (row.type !== 'session_meta') return {}
+    const { cwd, git, thread_source } = row.payload
+    const kind =
+      thread_source === 'guardian_review'
+        ? 'Review'
+        : thread_source === 'subagent'
+          ? 'Agent'
+          : ''
+    return { cwd, branch: git?.branch, kind }
+  } catch {
+    return {}
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
 export function sessions() {
   const titles = new Map()
   if (fs.existsSync(join(home, 'session_index.jsonl'))) {
@@ -21,8 +51,16 @@ export function sessions() {
     const id = path.slice(-42, -6)
     const file = join(root, path)
     const stat = fs.statSync(file, { throwIfNoEntry: false })
-    if (stat && /^[\da-f-]{36}$/i.test(id))
-      result.push({ file, id, title: titles.get(id) || id, time: stat.mtimeMs })
+    if (stat && /^[\da-f-]{36}$/i.test(id)) {
+      const meta = metadata(file)
+      result.push({
+        file,
+        id,
+        ...meta,
+        title: titles.get(id) || meta.kind || 'Untitled session',
+        time: stat.mtimeMs,
+      })
+    }
   }
   return result.sort((a, b) => b.time - a.time)
 }
