@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { homedir } from 'node:os'
 
 const normalize = (s) => s.normalize('NFKC').toLowerCase()
-export function shortPath(path) {
+function shortPath(path) {
   const home = homedir()
   return path === home
     ? '~'
@@ -10,7 +10,7 @@ export function shortPath(path) {
       ? '~' + path.slice(home.length)
       : path || 'Unknown folder'
 }
-export function describe(item) {
+function describe(item) {
   const date = new Date(item.time)
   const [month, day, hour, minute] = [
     date.getMonth() + 1,
@@ -55,6 +55,7 @@ export class SessionPicker {
   reload(items, id = this.row?.id) {
     this.items = items.map(describe)
     this.agentCount = this.items.filter((i) => i.kind).length
+    this.editing = false
     this.refresh(id)
   }
   refresh(id) {
@@ -113,6 +114,55 @@ export class SessionPicker {
     if (close) this.collapsed.add(row.folder)
     else this.collapsed.delete(row.folder)
     this.refresh('folder:' + row.folder)
+  }
+  activate(index = this.selected) {
+    const row = this.rows[index]
+    if (!row) return
+    this.selected = index
+    if (row.group) return this.fold(!row.closed)
+    this.editing = false
+    return row
+  }
+  key(str, { name, ctrl, meta }, size) {
+    if (name === 'tab') return 'view'
+    if (name === 'return') return 'activate'
+    if (name === 'escape' && (this.editing || this.query)) {
+      this.editing = false
+      this.setQuery('')
+      return 'paint'
+    }
+    if (ctrl && name === 'f') return 'search'
+    if (this.editing) {
+      let next
+      if (ctrl && name === 'u') next = ''
+      else if (name === 'backspace' || name === 'delete')
+        next = Array.from(this.query).slice(0, -1).join('')
+      else if (str && !ctrl && !meta && !/[\p{Cc}]/u.test(str))
+        next = this.query + str
+      if (next !== undefined) {
+        this.setQuery(next)
+        return 'typing'
+      }
+    } else {
+      if (str === '/') return 'search'
+      if (str === 'a') return 'agents'
+    }
+    if (name === 'left' || name === 'right') this.fold(name === 'left')
+    else {
+      const step = {
+        up: -1,
+        down: 1,
+        j: !this.editing && 1,
+        k: !this.editing && -1,
+        pageup: -size,
+        pagedown: size,
+        home: -Infinity,
+        end: Infinity,
+      }[name]
+      if (!step) return this.editing ? 'ignore' : undefined
+      this.move(step)
+    }
+    return 'paint'
   }
   move(step) {
     this.selected = Math.max(

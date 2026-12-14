@@ -1,3 +1,4 @@
+import { pickerView } from './picker-view.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -105,4 +106,86 @@ test('UTF-8 search input survives packet boundaries', () => {
   )
   for (const byte of Buffer.from('/図表')) feed(Buffer.from([byte]))
   assert.equal(input, '/図表')
+})
+test('picker returns shared commands without applying them', () => {
+  const p = new SessionPicker(items)
+  assert.equal(p.key('a', { name: 'a' }), 'agents')
+  assert.equal(p.key('/', {}), 'search')
+  assert.equal(p.all, false)
+  assert.equal(p.editing, false)
+  for (const name of ['q', 'escape', 't', 'r', 's'])
+    assert.equal(p.key(name, { name }), undefined)
+  p.editing = true
+  assert.equal(p.key('', { name: 'tab' }), 'view')
+  assert.equal(p.key('', { name: 'return' }), 'activate')
+  assert.equal(p.key('', { name: 'f', ctrl: true }), 'search')
+  assert.equal(p.tree, false)
+  assert.equal(p.editing, true)
+})
+test('search keeps shortcuts literal and deletes a Unicode code point', () => {
+  const p = new SessionPicker(items)
+  p.editing = true
+  for (const name of 'qjka/😀') assert.equal(p.key(name, { name }), 'typing')
+  assert.equal(p.key('', { name: 'backspace' }), 'typing')
+  assert.equal(p.key('', { name: 'j', ctrl: true }), 'ignore')
+  assert.equal(p.key('k', { name: 'k', meta: true }), 'ignore')
+  assert.equal(p.query, 'qjka/')
+  assert.equal(p.key('', { name: 'u', ctrl: true }), 'typing')
+  assert.equal(p.query, '')
+  assert.equal(p.key('', { name: 'escape' }), 'paint')
+  assert.equal(p.editing, false)
+  p.setQuery('beta')
+  assert.equal(p.key('', { name: 'escape' }), 'paint')
+  assert.equal(p.query, '')
+})
+test('picker navigates while searching and reserves j/k for normal mode', () => {
+  const p = new SessionPicker(items)
+  assert.equal(p.key('j', { name: 'j' }), 'paint')
+  assert.equal(p.selected, 1)
+  p.key('k', { name: 'k' })
+  assert.equal(p.selected, 0)
+  p.editing = true
+  assert.equal(p.key('', { name: 'pagedown' }, 2), 'paint')
+  assert.equal(p.selected, 2)
+  p.key('', { name: 'up' })
+  assert.equal(p.selected, 1)
+  p.toggleView()
+  p.key('', { name: 'left' })
+  assert.equal(p.row.closed, true)
+  p.key('', { name: 'right' })
+  assert.equal(p.row.closed, false)
+})
+
+test('the displayed session opens after scrolling and survives a reload', () => {
+  const p = new SessionPicker(items)
+  p.move(Infinity)
+  const view = pickerView(p, 42, 6, 'auto')
+  assert.match(view.lines[3].text, /Other$/)
+  const hit = view.hit(5, 4)
+  assert.equal(hit.label, 'Open  Other')
+  assert.equal(p.activate(hit.index).id, '4jkl')
+  assert.equal(view.hit(5, 5), undefined)
+  p.reload([...items].reverse())
+  assert.equal(p.row.id, '4jkl')
+})
+test('folder and session headers have matching keyboard and mouse actions', () => {
+  const p = new SessionPicker(items)
+  for (const tree of [false, true]) {
+    if (tree) p.toggleView()
+    const view = pickerView(p, 80, 10, 'auto')
+    const labels = view.lines[0].text
+    assert.equal(
+      view.hit(labels.indexOf('[') + 2, 1).command,
+      p.key('', { name: 'tab' }),
+    )
+    assert.equal(
+      view.hit(labels.lastIndexOf('[') + 2, 1).command,
+      p.key('a', { name: 'a' }),
+    )
+    assert.equal(view.hit(4, 2).command, p.key('/', {}))
+  }
+  const group = pickerView(p, 80, 10, 'auto').hit(6, 3)
+  assert.equal(p.activate(group.index), undefined)
+  assert.equal(p.row.closed, true)
+  assert.match(pickerView(p, 80, 10, 'auto').hit(6, 3).label, /^Expand/)
 })

@@ -48,7 +48,8 @@ export const help = [
 ].join('\n')
 
 export function fit(text, limit, pad = 0) {
-  let result = '', used = 0
+  let result = '',
+    used = 0
   for (const c of text.replace(/[\p{Cc}\p{Cf}]/gu, ' ')) {
     const cells = c.codePointAt(0) > 127 ? 2 : 1
     if (used + cells > limit) break

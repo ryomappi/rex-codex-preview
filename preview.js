@@ -13,6 +13,7 @@ import {
   place,
   remove,
 } from './terminal.js'
+import { pickerView, pageSize } from './picker-view.js'
 import { SessionPicker } from './picker.js'
 import { sessions, Thread } from './sessions.js'
 import { target, openWeb, hit, loadFile } from './links.js'
@@ -30,8 +31,7 @@ let mode = 'auto',
   detected = 'dark',
   tile,
   serial = 63000,
-  viewEnd = 0,
-  filterEnd = 0
+  pickerFrame
 const theme = () => (mode === 'auto' ? detected : mode)
 let footer = '',
   hoverLabel = ''
@@ -48,7 +48,7 @@ function bar(row, s, hover = false) {
         ? '\x1b[48;2;225;237;247m\x1b[38;2;12;84;98m'
         : '\x1b[48;2;28;44;60m\x1b[38;2;146;224;219m') +
       '\x1b[K ' +
-      fit(s,stdout.columns-2) +
+      fit(s, stdout.columns - 2) +
       '\x1b[0m',
   )
 }
@@ -112,7 +112,7 @@ function tabBar(pct, status) {
         'H' +
         (id === active ? selected : normal) +
         ' ' +
-        fit(tabs[id].title,width-5,width-4) +
+        fit(tabs[id].title, width - 5, width - 4) +
         suffix +
         '\x1b[0m',
     )
@@ -212,7 +212,6 @@ function menu() {
   active = 0
   pageView = null
   list.reload(sessions(), thread ? current.id : list.row?.id)
-  list.editing = false
   write(clear)
   thread = null
   draw()
@@ -263,26 +262,34 @@ function resize() {
   tile = null
   draw()
 }
-function activateRow() {
-  const row = list.row
-  if (!row) return
-  if (row.group) {
-    list.fold(!row.closed)
-    return draw()
+let pendingSearch
+function pickerAction(command, index) {
+  switch (command) {
+    case 'paint':
+      return draw()
+    case 'ignore':
+      return
+    case 'typing':
+      pendingSearch ??= setImmediate(() => {
+        pendingSearch = null
+        if (!thread && !done) draw()
+      })
+      return
+    case 'view':
+      list.toggleView()
+      break
+    case 'agents':
+      list.toggleAgents()
+      break
+    case 'search':
+      list.editing = true
+      break
+    case 'activate': {
+      const session = list.activate(index)
+      if (session) return choose(session)
+      break
+    }
   }
-  list.editing = false
-  choose(row)
-}
-function startSearch() {
-  list.editing = true
-  draw()
-}
-function toggleView() {
-  list.toggleView()
-  draw()
-}
-function toggleAgents() {
-  list.toggleAgents()
   draw()
 }
 function picker() {
@@ -295,93 +302,22 @@ function picker() {
     : '\x1b[48;2;16;21;30m\x1b[38;2;219;228;239m'
   const muted = light ? '\x1b[38;2;84;104;130m' : '\x1b[38;2;149;170;196m'
   const accent = light ? '\x1b[38;2;0;100;109m' : '\x1b[38;2;121;223;206m'
-  const width = stdout.columns - 2
-  const size = Math.max(1, stdout.rows - 4)
-  const line = (row, text, style = '') =>
-    write(
-      '\x1b[' +
-        row +
-        ';1H' +
-        surface +
-        style +
-        '\x1b[K ' +
-        fit(text,width) +
-        '\x1b[0m',
-    )
-  const view = list.tree ? 'Folders' : 'Recent'
-  const filter = list.all ? 'All' : 'Chats'
-  const count =
-    list.count + '/' + (list.items.length - (list.all ? 0 : list.agentCount))
-  const header = '[ ' + view + ' ]  [ ' + filter + ' ]'
-  viewEnd = view.length + 5
-  filterEnd = header.length + 1
-  bar(1, header + '   ' + count + (width >= 49 ? ' sessions' : ''))
-  const query = list.query
-  const tail = Array.from(
-    fit(Array.from(query).reverse().join(''), Math.max(1, width - 12)),
-  )
-    .reverse()
-    .join('')
-  line(
-    2,
-    list.editing
-      ? 'Search  ' + (tail === query ? '' : '...') + tail + '|'
-      : query
-        ? 'Search  ' + query
-        : '/ Search sessions',
-    list.editing ? accent : muted,
-  )
-  const rows = list.visible(size)
-  for (let i = 0; i < size; i++) {
-    const item = rows[i]
-    if (!item) {
-      line(
-        i + 3,
-        i !== 0
-          ? ''
-          : list.query
-            ? 'No matches. Try another search.'
-            : list.agentCount
-              ? 'No chats. Select All to show agents.'
-              : 'No sessions found.',
-        muted,
+  const colors = { normal: '', muted, accent }
+  pickerFrame = pickerView(list, stdout.columns, stdout.rows, mode)
+  pickerFrame.lines.forEach(({ text, style }, i) => {
+    if (style === 'bar') bar(i + 1, text)
+    else
+      write(
+        '\x1b[' +
+          (i + 1) +
+          ';1H' +
+          surface +
+          colors[style] +
+          '\x1b[K ' +
+          fit(text, stdout.columns - 2) +
+          '\x1b[0m',
       )
-      continue
-    }
-    const title = item.group
-      ? ''
-      : (item.kind && item.kind !== item.title ? '[' + item.kind + '] ' : '') +
-        item.title
-    const context =
-      !list.tree && width >= 60 ? fit(item.project,14,16) : ''
-    const text = item.group
-      ? (item.closed ? '+ ' : '- ') + '(' + item.count + ') ' + item.folder
-      : (list.tree ? '  |  ' : '') + item.stamp + '  ' + context + title
-    if (list.start + i === list.selected) bar(i + 3, '> ' + text)
-    else line(i + 3, '  ' + text, item.group ? accent : '')
-  }
-  const item = list.row
-  line(
-    stdout.rows - 1,
-    !item
-      ? ''
-      : item.group
-        ? item.folder
-        : [item.id.slice(-6), item.branch, item.folder]
-            .filter(Boolean)
-            .join('  '),
-    muted,
-  )
-  bar(
-    stdout.rows,
-    hints(
-      width,
-      list.editing
-        ? ['clear', 'cancel', 'enter', 'view']
-        : ['search', 'view', 'agents', 'enter', 'reload', 'theme', 'quit'],
-      mode,
-    ),
-  )
+  })
 }
 async function draw() {
   version++
@@ -567,69 +503,13 @@ async function quit() {
   write(disable + clear + '\x1b[?25h\x1b[?1049l')
   await browser?.close()
 }
-let pendingSearch
-function moveSelection(key) {
-  const size = Math.max(1, stdout.rows - 4)
-  if (key === 'left' || key === 'right') list.fold(key === 'left')
-  else {
-    const step = {
-      up: -1,
-      down: 1,
-      j: 1,
-      k: -1,
-      pageup: -size,
-      pagedown: size,
-      home: -Infinity,
-      end: Infinity,
-    }[key]
-    if (!step) return
-    list.move(step)
-  }
-  draw()
-}
 function keypress(str, key) {
   if (done) return
   goal = null
   if (key.ctrl && key.name === 'c') return quit()
   if (!thread) {
-    if (key.name === 'tab') return toggleView()
-    if (key.name === 'return') return activateRow()
-    if (key.name === 'escape' && (list.editing || list.query)) {
-      list.editing = false
-      list.setQuery('')
-      return draw()
-    }
-    if (key.ctrl && key.name === 'f') return startSearch()
-    if (list.editing) {
-      if (key.ctrl && key.name === 'u') list.setQuery('')
-      else if (key.name === 'backspace' || key.name === 'delete')
-        list.setQuery(Array.from(list.query).slice(0, -1).join(''))
-      else if (str && !key.ctrl && !key.meta && !/[\p{Cc}]/u.test(str))
-        list.setQuery(list.query + str)
-      else if (
-        ![
-          'up',
-          'down',
-          'left',
-          'right',
-          'pageup',
-          'pagedown',
-          'home',
-          'end',
-        ].includes(key.name)
-      )
-        return
-      else return moveSelection(key.name)
-      // Coalesce IME commits and pasted search text into one paint.
-      if (!pendingSearch)
-        pendingSearch = setImmediate(() => {
-          pendingSearch = null
-          if (!thread && !done) draw()
-        })
-      return
-    }
-    if (str === '/') return startSearch()
-    if (str === 'a') return toggleAgents()
+    const command = list.key(str, key, pageSize(stdout.rows))
+    if (command) return pickerAction(command)
   }
   if (str === 'q' || key.name === 'escape') return quit()
   if (loading) return
@@ -664,36 +544,34 @@ function keypress(str, key) {
     return draw()
   }
   if (str === 's' || (!thread && str === 'r')) return menu()
-  if (!thread) return moveSelection(key.name)
+  if (!thread) return
+  const end = thread.answers.length - 1
+  if (str === '[' || str === ']')
+    index = clamp((index ?? end) + (str === '[' ? -1 : 1), end)
+  else if (str === 'f') index = null
+  else if (str === 'c') {
+    notes = !notes
+    index = null
+  } else if (str === 'g') y = 0
+  else if (str === 'G') y = Infinity
+  else if (str === '0') font = 16
+  else if (str === '+' || str === '=' || str === '-')
+    font = Math.min(32, Math.max(10, font + (str === '-' ? -2 : 2)))
+  else if (str === 'r') cache = ''
+  else if (key.name === 'left' || key.name === 'right')
+    x += key.name === 'left' ? -80 : 80
   else {
-    const end = thread.answers.length - 1
-    if (str === '[' || str === ']')
-      index = clamp((index ?? end) + (str === '[' ? -1 : 1), end)
-    else if (str === 'f') index = null
-    else if (str === 'c') {
-      notes = !notes
-      index = null
-    } else if (str === 'g') y = 0
-    else if (str === 'G') y = Infinity
-    else if (str === '0') font = 16
-    else if (str === '+' || str === '=' || str === '-')
-      font = Math.min(32, Math.max(10, font + (str === '-' ? -2 : 2)))
-    else if (str === 'r') cache = ''
-    else if (key.name === 'left' || key.name === 'right')
-      x += key.name === 'left' ? -80 : 80
-    else {
-      const dy = {
-        up: -48,
-        down: 48,
-        j: 48,
-        k: -48,
-        pageup: 32 - h,
-        pagedown: h - 32,
-        space: h - 32,
-      }[key.name]
-      if (!dy) return
-      y += dy
-    }
+    const dy = {
+      up: -48,
+      down: 48,
+      j: 48,
+      k: -48,
+      pageup: 32 - h,
+      pagedown: h - 32,
+      space: h - 32,
+    }[key.name]
+    if (!dy) return
+    y += dy
   }
   draw()
 }
@@ -749,22 +627,11 @@ const trackPointer = pointerTracker(write, (col, row) => {
   )
     return
   if (!thread) {
-    if (row === 1 && col >= 2 && col <= viewEnd)
-      return { label: 'Tab View', run: toggleView }
-    if (row === 1 && col >= viewEnd + 3 && col <= filterEnd)
-      return { label: 'a Agents', run: toggleAgents }
-    if (row === 2) return { label: '/ Search', run: startSearch }
-    const id = list.start + row - 3
-    const entry = list.rows[id]
-    if (row >= 3 && row < stdout.rows - 1 && entry)
+    const target = pickerFrame?.hit(col, row)
+    if (target)
       return {
-        label: entry.group
-          ? (entry.closed ? 'Expand  ' : 'Collapse  ') + entry.folder
-          : 'Open  ' + entry.title,
-        run: () => {
-          list.selected = id
-          activateRow()
-        },
+        label: target.label,
+        run: () => pickerAction(target.command, target.index),
       }
   } else if (row === 1) {
     const item = tabButtons.find((t) => col >= t.from && col <= t.to)
