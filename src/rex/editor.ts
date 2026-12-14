@@ -2,7 +2,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { Launch, LocalDocument } from './links.ts'
+import type { Launch, LocalDocument } from '../links.ts'
 
 const run = promisify(execFile)
 

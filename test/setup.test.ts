@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { updateConfig } from './setup.ts'
+import { updateConfig } from '../scripts/setup.ts'
 
 test('install once and remove only managed lines', () => {
   for (const initial of [
@@ -18,7 +18,7 @@ test('install once and remove only managed lines', () => {
   }
 })
 test('keep existing manual configuration intact', () => {
-  const manual = readFileSync(new URL('./rex.lua', import.meta.url), 'utf8')
+  const manual = readFileSync(new URL('../rex.lua', import.meta.url), 'utf8')
   assert.equal(updateConfig(manual, false), manual)
   assert.equal(updateConfig(manual, true), manual)
 })

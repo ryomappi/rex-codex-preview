@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
-import { decorate, kind } from './decorate.ts'
-import { inputParser, place, upload } from './terminal.ts'
+import { decorate, kind } from '../src/render/decorate.ts'
+import { inputParser, place, upload } from '../src/rex/terminal.ts'
 
 test('wheel, click, keyboard and color replies coexist', () => {
   const events: (string | null | number[])[] = []
@@ -55,7 +55,7 @@ test('context icons and markdown isolation', () => {
   assert.ok(!md.render('<script>alert(1)</script>').includes('<script>'))
 })
 
-import { help, hints, historyKey, type Action } from './ui.ts'
+import { help, hints, historyKey, type Action } from '../src/ui.ts'
 test('footers share English action names with help and fit narrow panes', () => {
   assert.equal(hints(25, ['tabs', 'close']), 'Tab Switch tab')
   assert.equal(
@@ -85,7 +85,7 @@ test('footers share English action names with help and fit narrow panes', () => 
   assert.doesNotMatch(help, /[^\x20-\x7e\n]/)
 })
 
-import { enable, disable, pointerTracker } from './terminal.ts'
+import { enable, disable, pointerTracker } from '../src/rex/terminal.ts'
 test('motion changes the pointer only at target boundaries and never activates a link', () => {
   const out: string[] = []
   let clicked = 0,
@@ -129,7 +129,7 @@ test('history clicks follow the visible footer on narrow panes', () => {
   assert.equal(historyKey(hints(8, keys), 22), undefined)
 })
 
-import { bodyFrame } from './ui.ts'
+import { bodyFrame } from '../src/ui.ts'
 test('preview margins keep graphics clear of controls on short and tall panes', () => {
   for (const height of [5, 15, 16, 25, 55]) {
     const { first, rows, inset } = bodyFrame(height)
@@ -141,4 +141,29 @@ test('preview margins keep graphics clear of controls on short and tall panes', 
       ),
     )
   }
+})
+
+import { tabBar } from '../src/rex/bars.ts'
+test('tab click targets follow active tabs and leave room for progress', () => {
+  const options = {
+    columns: 48,
+    rows: 20,
+    theme: 'dark' as const,
+    active: 5,
+    pct: 100,
+    title: 'Thread',
+    status: 'Live',
+    tabs: Array.from({ length: 6 }, (_, i) => ({ title: 'tab' + i })),
+  }
+  const { text, buttons } = tabBar(options)
+  assert.deepEqual(
+    buttons.map((b) => b.id),
+    [0, 5],
+  )
+  assert.ok(buttons[0].to < buttons[1].from)
+  assert.ok(buttons[1].to < options.columns - 4)
+  assert.ok(text.includes('100%'))
+  const compact = tabBar({ ...options, columns: 18 })
+  assert.ok(compact.text.includes('tab5'))
+  assert.deepEqual(compact.buttons, [])
 })

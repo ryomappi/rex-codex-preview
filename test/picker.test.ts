@@ -1,12 +1,12 @@
-import { pickerView } from './picker-view.ts'
+import { pickerView } from '../src/session/picker-view.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { SessionPicker } from './picker.ts'
-import { metadata, type Session } from './sessions.ts'
-import { inputParser } from './terminal.ts'
+import { SessionPicker } from '../src/session/picker.ts'
+import { metadata, type Session } from '../src/session/sessions.ts'
+import { inputParser } from '../src/rex/terminal.ts'
 
 const time = new Date(2026, 11, 14, 16, 32).getTime()
 const items: Session[] = [

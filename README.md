@@ -16,8 +16,8 @@ macOS で Rex の `rex` コマンド、Node.js 24 以上（npm 付き）、Xcode
 - **設定の競合**　同名の別コマンドや、`init.lua` 内に直接書かれた `⌘⇧M` の別の割り当てを検出すると停止します。Lua で動的に生成した割り当てまでは判定できません。設定を自分で管理する場合は末尾の手動手順を参照してください。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="sample.png">
-  <img src="sample-light.png" alt="ライトとダークに対応したMarkdown表示" width="560">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/sample.png">
+  <img src="docs/sample-light.png" alt="ライトとダークに対応したMarkdown表示" width="560">
 </picture>
 
 ## 会話を探す
@@ -81,8 +81,6 @@ macOS で Rex の `rex` コマンド、Node.js 24 以上（npm 付き）、Xcode
 - macOS の別ウィンドウが Rex の前にある場合は、その背面にプレビューを配置します。Rex が同じウィンドウ内に直接描くメニューなどは検出できない場合があります。`v`（Toggle overlay）で画像表示に切り替え、もう一度押すと重ね表示に戻せます。`REX_PREVIEW_MODE=image rex-preview --pick` で画像表示から開始できます。
 - 会話一覧は画面共有時にも表示されます。スレッドを指定する場合は Rex のシェルで `rex-preview THREAD_ID` を実行できます。引数なしでは CODEX_THREAD_ID があればそれを使い、なければ一覧を開きます。`--pick` は常に一覧を開きます。
 
-ペインの位置合わせには [RexWeb](https://github.com/acoyfellow/rexweb) の実装を参考にしました（[MIT ライセンス](LICENSE.rexweb)）。RexWeb のインストールは不要です。
-
 ## 手動セットアップと開発時の検証
 
 自動インストールを使わない場合の手順です。Rex 1.0.1、Codex CLI 0.177.4 を想定しています。
@@ -90,6 +88,12 @@ macOS で Rex の `rex` コマンド、Node.js 24 以上（npm 付き）、Xcode
 1. このディレクトリで `npm ci --ignore-scripts` を実行します。Node.js が TypeScript を直接実行します。初回起動時に WebKit 用の Swift ヘルパーを自動コンパイルし、次回からは `node_modules/.cache/rex-preview/` に保存した実行ファイルを使います。
 2. `mkdir -p ~/.local/bin ~/.config/rex` を実行し、`ln -s "$PWD/preview.ts" ~/.local/bin/rex-preview` で登録します。
 3. rex.lua の内容を ~/.config/rex/init.lua に一度だけ追加し、`rex config check` と `rex config reload` を実行します。キーを変更する場合は init.lua の rex.bind を編集します。
-4. `npm run typecheck` で型を、`npm test` でログ処理や端末操作を、`npm run smoke` で図と数式の描画を検証します。後者は sample.png と sample-light.png を更新します。
+4. `npm run typecheck` で型を、`npm test` でログ処理や端末操作を、`npm run smoke` で図と数式の描画を検証します。後者は docs/sample.png と docs/sample-light.png を更新します。
 
 解除する場合は init.lua から該当の rex.action と rex.bind を取り除いて `rex config reload` を実行し、~/.local/bin/rex-preview のシンボリックリンクを削除します。
+
+## ライセンス
+
+Rex Codex Preview は [MIT License](LICENSE) で公開しています。
+
+ペインの位置合わせでは [RexWeb](https://github.com/acoyfellow/rexweb) を参考にしました。RexWeb の著作権表示とライセンス文は [WebKitPreview.swift](src/rex/WebKitPreview.swift) の該当箇所に記載しています。

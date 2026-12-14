@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Thread } from './sessions.ts'
+import { Thread } from '../src/session/sessions.ts'
 
 test('follow only assistant text, across split UTF-8 and incomplete records', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rex-log-'))

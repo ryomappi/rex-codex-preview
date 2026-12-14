@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { findNeovim, canEdit, openNeovim } from './editor.ts'
+import { findNeovim, canEdit, openNeovim } from '../src/rex/editor.ts'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

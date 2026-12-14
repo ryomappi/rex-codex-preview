@@ -1,5 +1,5 @@
 import type { Row, SessionPicker } from './picker.ts'
-import { fit, hints, type Action } from './ui.ts'
+import { fit, hints, type Action } from '../ui.ts'
 
 type Line = {
   text: string

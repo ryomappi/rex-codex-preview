@@ -1,4 +1,4 @@
-import { bodyFrame } from './ui.ts'
+import { bodyFrame } from '../ui.ts'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'

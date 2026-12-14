@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { HistoryView } from './history.ts'
+import { HistoryView } from '../src/session/history.ts'
 
 const turns = Array.from({ length: 35 }, (_, i) => ({
   question: 'Q' + i,

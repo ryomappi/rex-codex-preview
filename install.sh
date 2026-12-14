@@ -27,4 +27,4 @@ if [[ "${1:-}" != --uninstall ]]; then
     exit 1
   }
 fi
-exec node setup.ts "$@"
+exec node scripts/setup.ts "$@"

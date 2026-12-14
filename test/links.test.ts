@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { target, openWeb, hit, loadFile } from './links.ts'
-import { Thread } from './sessions.ts'
+import { target, openWeb, hit, loadFile } from '../src/links.ts'
+import { Thread } from '../src/session/sessions.ts'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,11 +42,11 @@ test('local links, source lines and coordinates', async () => {
   assert.equal(hit(links, 6, 1, 40, 320), undefined)
   assert.equal((await loadFile(import.meta.dirname)).type, 'directory')
   assert.equal(
-    (await loadFile(join(import.meta.dirname, 'README.md'))).type,
+    (await loadFile(join(import.meta.dirname, '../README.md'))).type,
     'markdown',
   )
   assert.equal(
-    (await loadFile(join(import.meta.dirname, 'sample.png'))).type,
+    (await loadFile(join(import.meta.dirname, '../docs/sample.png'))).type,
     'image',
   )
 })

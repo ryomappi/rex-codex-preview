@@ -1,11 +1,11 @@
-import type { Turn } from './history.ts'
+import type { Turn } from '../session/history.ts'
 import { decorate } from './decorate.ts'
-import { installInteraction, type NativeEvent } from './pane.ts'
-import { webkit } from './webkit.ts'
+import { installInteraction, type NativeEvent } from '../rex/pane.ts'
+import { webkit } from '../rex/webkit.ts'
 import MarkdownIt, { type RendererRule } from 'markdown-it'
 import texmath from 'markdown-it-texmath'
 import katex from 'katex'
-import type { LinkRegion, LocalDocument } from './links.ts'
+import type { LinkRegion, LocalDocument } from '../links.ts'
 import { codeBlock, type Theme } from './code.ts'
 import { readFileSync } from 'node:fs'
 
@@ -21,7 +21,7 @@ export type Renderer = Awaited<ReturnType<typeof renderer>>
 export type Layout = Awaited<ReturnType<Renderer['layout']>>
 
 const asset = (name: string) =>
-  readFileSync(new URL('./node_modules/' + name, import.meta.url), 'utf8')
+  readFileSync(new URL('../../node_modules/' + name, import.meta.url), 'utf8')
 const styles =
   asset('katex/dist/katex.min.css').replace(
     /url\(fonts\/([^)]*)\)/g,
@@ -29,7 +29,7 @@ const styles =
       file.endsWith('.woff2')
         ? 'url(data:font/woff2;base64,' +
           readFileSync(
-            new URL('./node_modules/katex/dist/fonts/' + file, import.meta.url),
+            new URL('../../node_modules/katex/dist/fonts/' + file, import.meta.url),
           ).toString('base64') +
           ')'
         : 'url("")',

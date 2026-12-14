@@ -13,9 +13,9 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { executable } from './webkit.ts'
+import { executable } from '../src/rex/webkit.ts'
 
-const root = import.meta.dirname
+const root = dirname(import.meta.dirname)
 const template = readFileSync(join(root, 'rex.lua'), 'utf8').trim()
 const begin = '-- BEGIN rex-codex-preview'
 const end = '-- END rex-codex-preview'
@@ -176,7 +176,14 @@ async function setup(remove: boolean) {
   }
 }
 if (process.argv[1] === import.meta.filename) {
-  setup(process.argv[2] === '--uninstall').catch((error) => {
+  const args = process.argv.slice(2)
+  if (args.length > 1 || (args.length && args[0] !== '--uninstall')) {
+    console.log('Usage: ./install.sh [--uninstall]')
+    process.exit(
+      args.length === 1 && ['--help', '-h'].includes(args[0]) ? 0 : 2,
+    )
+  }
+  setup(args[0] === '--uninstall').catch((error) => {
     console.error(error.message)
     process.exitCode = 1
   })

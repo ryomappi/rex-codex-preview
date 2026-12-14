@@ -1,4 +1,4 @@
-import { renderer } from './render.ts'
+import { renderer } from '../src/render/render.ts'
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const r = await renderer()
@@ -74,7 +74,7 @@ try {
     assert.equal(png.readUInt32BE(20), sampleHeight)
     writeFileSync(
       new URL(
-        theme === 'dark' ? './sample.png' : './sample-light.png',
+        theme === 'dark' ? '../docs/sample.png' : '../docs/sample-light.png',
         import.meta.url,
       ),
       png,

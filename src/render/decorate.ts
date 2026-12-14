@@ -7,7 +7,7 @@ function icon(name: string) {
   const cached = icons.get(name)
   if (cached !== undefined) return cached
   const path = new URL(
-    './node_modules/lucide-static/icons/' + name + '.svg',
+    '../../node_modules/lucide-static/icons/' + name + '.svg',
     import.meta.url,
   )
   const svg = readFileSync(path, 'utf8')

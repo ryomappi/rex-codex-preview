@@ -13,7 +13,7 @@ import { promisify } from 'node:util'
 export async function executable() {
   const source = fileURLToPath(new URL('WebKitPreview.swift', import.meta.url))
   const cache = fileURLToPath(
-    new URL('node_modules/.cache/rex-preview/', import.meta.url),
+    new URL('../../node_modules/.cache/rex-preview/', import.meta.url),
   )
   const hash = createHash('sha256')
     .update(readFileSync(source))

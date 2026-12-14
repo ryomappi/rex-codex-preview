@@ -1,10 +1,11 @@
 {
   "name": "rex-codex-preview",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test *.test.ts",
-    "smoke": "node smoke.ts",
+    "test": "node --test test/*.test.ts",
+    "smoke": "node test/smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nativeEvent, placement } from './pane.ts'
+import { nativeEvent, placement } from '../src/rex/pane.ts'
 const grid = {
   columns: 100,
   rows: 50,
@@ -94,7 +94,7 @@ test('each nested split removes its own divider before applying the ratio', () =
 })
 
 test('resize ignores stale queries and restores even an identical grid', async () => {
-  const { trackPane } = await import('./pane.ts')
+  const { trackPane } = await import('../src/rex/pane.ts')
   const { setTimeout: wait } = await import('node:timers/promises')
   const updates: string[] = []
   let release!: () => void

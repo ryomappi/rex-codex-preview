@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codeBlock } from './code.ts'
+import { codeBlock } from '../src/render/code.ts'
 
 test('file gutters stay independent of multiline syntax and blank lines', async () => {
   const src = '/* start\r\n * end */\r\n\r\nconst n = 1\r\n'
