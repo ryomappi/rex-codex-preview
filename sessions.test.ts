@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Thread } from './sessions.js'
+import { Thread } from './sessions.ts'
 
 test('follow only assistant text, across split UTF-8 and incomplete records', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rex-log-'))
   t.after(() => rmSync(dir, { recursive: true }))
   const file = join(dir, 'sample.jsonl')
-  const message = (text, phase = 'final_answer', role = 'assistant') =>
+  const message = (text: string, phase = 'final_answer', role = 'assistant') =>
     JSON.stringify({
       type: 'response_item',
       payload: {
@@ -45,4 +45,28 @@ test('follow only assistant text, across split UTF-8 and incomplete records', (t
   writeFileSync(file, message('再開'))
   thread.update()
   assert.deepEqual(thread.answers, ['再開'])
+})
+
+test('malformed JSONL fields do not hide subsequent valid assistant text', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rex-invalid-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const file = join(dir, 'sample.jsonl')
+  const message = { type: 'message', role: 'assistant' }
+  const content = [
+    null,
+    { type: 'output_text', text: 1 },
+    { type: 'output_text', text: 'Valid' },
+  ]
+  const rows = [
+    null,
+    { type: 'session_meta', payload: { cwd: '/alpha' } },
+    { type: 'turn_context', payload: { cwd: {} } },
+    { type: 'response_item', payload: { ...message, content: null } },
+    { type: 'response_item', payload: { ...message, content } },
+  ]
+  writeFileSync(file, rows.map((row) => JSON.stringify(row) + '\n').join(''))
+  const thread = new Thread(file)
+  thread.update()
+  assert.deepEqual(thread.answers, ['Valid'])
+  assert.deepEqual(thread.bases, ['/alpha'])
 })

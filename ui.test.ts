@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
-import { decorate, kind } from './decorate.js'
-import { inputParser, place, upload } from './terminal.js'
+import { decorate, kind } from './decorate.ts'
+import { inputParser, place, upload } from './terminal.ts'
 
 test('wheel, click, keyboard and color replies coexist', () => {
-  const events = []
+  const events: (string | null | number[])[] = []
   const feed = inputParser(
     (k) => events.push(k),
     (...mouse) => events.push(mouse),
@@ -37,7 +37,7 @@ test('context icons and markdown isolation', () => {
     ['⌘+M', 'keyboard'],
     ['https://github.com/a/b/pull/12', 'git-pull-request'],
     ['1.23', null],
-  ]) {
+  ] satisfies [string, string | null][]) {
     assert.equal(kind(path), k)
   }
   const html = md.render(
@@ -51,11 +51,11 @@ test('context icons and markdown isolation', () => {
     'terminal',
   ])
     assert.ok(html.includes('lucide-' + name), name)
-  assert.equal(html.match(/lucide-file-text/g).length, 1)
+  assert.equal(html.match(/lucide-file-text/g)?.length, 1)
   assert.ok(!md.render('<script>alert(1)</script>').includes('<script>'))
 })
 
-import { help, hints } from './ui.js'
+import { help, hints, type Action } from './ui.ts'
 test('footers share English action names with help and fit narrow panes', () => {
   assert.equal(hints(25, ['tabs', 'close']), 'Tab Switch tab')
   assert.equal(
@@ -78,15 +78,15 @@ test('footers share English action names with help and fit narrow panes', () => 
     'zoom',
     'reset',
     'reload',
-  ]) {
+  ] satisfies Action[]) {
     assert.ok(help.includes(hints(Infinity, [name])))
   }
   assert.doesNotMatch(help, /[^\x20-\x7e\n]/)
 })
 
-import { enable, disable, pointerTracker } from './terminal.js'
+import { enable, disable, pointerTracker } from './terminal.ts'
 test('motion changes the pointer only at target boundaries and never activates a link', () => {
-  const out = []
+  const out: string[] = []
   let clicked = 0,
     offset = 0
   const track = pointerTracker(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { findNeovim, canEdit, openNeovim } from './editor.js'
+import { findNeovim, canEdit, openNeovim } from './editor.ts'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,9 +20,9 @@ test('Neovim receives a literal path, a numeric line and no shell', async () => 
     base: '/tmp',
     path: '/tmp/-a $(echo hi).js',
     highlight: 'L77',
-  }
-  const calls = []
-  const launch = (...args) => calls.push(args)
+  } as const
+  const calls: [string, string[]][] = []
+  const launch = (...args: [string, string[]]) => calls.push(args)
   await openNeovim(editor, doc, launch)
   assert.deepEqual(calls[0], [
     'rex',
@@ -44,7 +44,7 @@ test('Neovim receives a literal path, a numeric line and no shell', async () => 
     launch,
   )
   assert.deepEqual(calls[1][1].slice(-3), [editor, '--', doc.path])
-  for (const type of ['directory', 'image', undefined])
+  for (const type of ['directory', 'image', undefined] as const)
     await assert.rejects(openNeovim(editor, { ...doc, type }, launch))
   assert.equal(calls.length, 2)
 })

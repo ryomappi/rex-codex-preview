@@ -1,18 +1,19 @@
-import { pickerView } from './picker-view.js'
+import { pickerView } from './picker-view.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { SessionPicker } from './picker.js'
-import { metadata } from './sessions.js'
-import { inputParser } from './terminal.js'
+import { SessionPicker } from './picker.ts'
+import { metadata, type Session } from './sessions.ts'
+import { inputParser } from './terminal.ts'
 
 const time = new Date(2026, 11, 14, 16, 32).getTime()
-const items = [
+const items: Session[] = [
   {
     time,
     id: '1abc',
+    file: '1abc.jsonl',
     title: '図表の検証',
     cwd: '/alpha/project',
     branch: 'feature/ui',
@@ -20,6 +21,7 @@ const items = [
   {
     time,
     id: '2def',
+    file: '2def.jsonl',
     title: 'Guardian review',
     cwd: '/alpha/project',
     kind: 'Review',
@@ -27,12 +29,27 @@ const items = [
   {
     time,
     id: '3ghi',
+    file: '3ghi.jsonl',
     title: '図表の修正',
     cwd: '/beta/project',
     branch: 'main',
   },
-  { time, id: '4jkl', title: 'Other', cwd: '/alpha/project', branch: 'main' },
-  { time, id: '5mno', title: 'Task', cwd: '/other', kind: 'Agent' },
+  {
+    time,
+    id: '4jkl',
+    file: '4jkl.jsonl',
+    title: 'Other',
+    cwd: '/alpha/project',
+    branch: 'main',
+  },
+  {
+    time,
+    id: '5mno',
+    file: '5mno.jsonl',
+    title: 'Task',
+    cwd: '/other',
+    kind: 'Agent',
+  },
 ]
 test('normalized AND search across metadata and optional automated sessions', () => {
   const p = new SessionPicker(items)
@@ -43,13 +60,14 @@ test('normalized AND search across metadata and optional automated sessions', ()
     ['1abc'],
   )
   p.setQuery('beta/ 12/14 MAIN')
-  assert.equal(p.row.id, '3ghi')
+  assert.equal(p.row?.id, '3ghi')
   p.setQuery('guardian')
   assert.equal(p.count, 0)
   p.move(1)
-  assert.equal(p.row, undefined)
+  assert.equal(p.rows.length, 0)
+  assert.equal(p.row?.id, undefined)
   p.toggleAgents()
-  assert.equal(p.row.id, '2def')
+  assert.equal(p.row?.id, '2def')
   p.setQuery('')
   assert.equal(p.count, 5)
 })
@@ -57,22 +75,28 @@ test('group by full directory, keep selection on reload, expand when filtering',
   const p = new SessionPicker(items)
   p.toggleView()
   assert.deepEqual(
-    p.rows.filter((r) => r.group).map((r) => r.count),
+    p.rows.filter((r) => r.group === true).map((r) => r.count),
     [2, 1],
   )
   p.fold(true)
-  assert.equal(p.row.closed, true)
+  assert.equal(p.row?.group && p.row.closed, true)
   assert.equal(p.rows.length, 3)
   p.setQuery('図表')
-  assert.equal(p.row.id, '1abc')
+  assert.equal(p.row?.id, '1abc')
   p.move(Infinity)
   assert.equal(p.visible(2)[1].id, '3ghi')
   p.reload([...items].reverse())
-  assert.equal(p.row.id, '3ghi')
+  assert.equal(p.row?.id, '3ghi')
   p.toggleView()
-  assert.equal(p.row.id, '3ghi')
+  assert.equal(p.row?.id, '3ghi')
   p.move(-Infinity)
-  assert.equal(p.visible(2)[0].id, p.row.id)
+  assert.equal(p.visible(2)[0].id, p.row?.id)
+})
+test('sessions with missing metadata remain visible in a fallback folder', () => {
+  const p = new SessionPicker([{ time, id: 'a', file: 'a.jsonl', title: 'A' }])
+  p.toggleView()
+  assert.equal(p.row?.folder, 'Unknown folder')
+  assert.equal(p.activate()?.file, 'a.jsonl')
 })
 test('metadata reads only the header and tolerates incomplete records', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rex-header-'))
@@ -151,9 +175,9 @@ test('picker navigates while searching and reserves j/k for normal mode', () => 
   assert.equal(p.selected, 1)
   p.toggleView()
   p.key('', { name: 'left' })
-  assert.equal(p.row.closed, true)
+  assert.equal(p.row?.group && p.row.closed, true)
   p.key('', { name: 'right' })
-  assert.equal(p.row.closed, false)
+  assert.equal(p.row?.group && p.row.closed, false)
 })
 
 test('the displayed session opens after scrolling and survives a reload', () => {
@@ -162,11 +186,12 @@ test('the displayed session opens after scrolling and survives a reload', () => 
   const view = pickerView(p, 42, 6, 'auto')
   assert.match(view.lines[3].text, /Other$/)
   const hit = view.hit(5, 4)
+  assert.equal(hit?.command, 'activate')
   assert.equal(hit.label, 'Open  Other')
-  assert.equal(p.activate(hit.index).id, '4jkl')
+  assert.equal(p.activate(hit.index)?.id, '4jkl')
   assert.equal(view.hit(5, 5), undefined)
   p.reload([...items].reverse())
-  assert.equal(p.row.id, '4jkl')
+  assert.equal(p.row?.id, '4jkl')
 })
 test('folder and session headers have matching keyboard and mouse actions', () => {
   const p = new SessionPicker(items)
@@ -175,17 +200,18 @@ test('folder and session headers have matching keyboard and mouse actions', () =
     const view = pickerView(p, 80, 10, 'auto')
     const labels = view.lines[0].text
     assert.equal(
-      view.hit(labels.indexOf('[') + 2, 1).command,
+      view.hit(labels.indexOf('[') + 2, 1)?.command,
       p.key('', { name: 'tab' }),
     )
     assert.equal(
-      view.hit(labels.lastIndexOf('[') + 2, 1).command,
+      view.hit(labels.lastIndexOf('[') + 2, 1)?.command,
       p.key('a', { name: 'a' }),
     )
-    assert.equal(view.hit(4, 2).command, p.key('/', {}))
+    assert.equal(view.hit(4, 2)?.command, p.key('/', {}))
   }
   const group = pickerView(p, 80, 10, 'auto').hit(6, 3)
+  assert.equal(group?.command, 'activate')
   assert.equal(p.activate(group.index), undefined)
-  assert.equal(p.row.closed, true)
-  assert.match(pickerView(p, 80, 10, 'auto').hit(6, 3).label, /^Expand/)
+  assert.equal(p.row?.group && p.row.closed, true)
+  assert.match(pickerView(p, 80, 10, 'auto').hit(6, 3)?.label ?? '', /^Expand/)
 })

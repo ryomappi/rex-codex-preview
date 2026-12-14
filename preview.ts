@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { stdin, stdout, argv } from 'node:process'
-import { emitKeypressEvents } from 'node:readline'
+import { emitKeypressEvents, type Key } from 'node:readline'
 import { execFile } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import {
@@ -12,30 +12,46 @@ import {
   upload,
   place,
   remove,
-} from './terminal.js'
-import { pickerView, pageSize } from './picker-view.js'
-import { SessionPicker } from './picker.js'
-import { sessions, Thread } from './sessions.js'
-import { target, openWeb, hit, loadFile } from './links.js'
-import { hints, help, fit } from './ui.js'
-import { findNeovim, canEdit, openNeovim } from './editor.js'
-import { renderer } from './render.js'
+} from './terminal.ts'
+import { pickerView, pageSize } from './picker-view.ts'
+import { SessionPicker, type PickerCommand } from './picker.ts'
+import { sessions, Thread, type Session } from './sessions.ts'
+import { target, openWeb, hit, loadFile, type LocalDocument } from './links.ts'
+import { hints, help, fit } from './ui.ts'
+import { findNeovim, canEdit, openNeovim } from './editor.ts'
+import { renderer, type Renderer, type Layout } from './render.ts'
+import type { Theme } from './code.ts'
+
+type CodexTab = {
+  type: 'codex'
+  title: 'Codex'
+  x: number
+  y: number
+  last?: string
+}
+type Tile = { id: number; top: number; bottom: number; x: number }
+type PageView = { base: string; x: number; y: number; links: Layout['links'] }
+type TabButton = { id: number; from: number; to: number }
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
 
 const editor = findNeovim()
 const editorHint = hints(Infinity, ['editor'])
-const write = (s) => stdout.write(s)
+const write = (s: string) => stdout.write(s)
 const clear = '\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J\x1b[H'
-const clamp = (x, max) => Math.max(0, Math.min(x, max))
+const clamp = (x: number, max: number) => Math.max(0, Math.min(x, max))
 let visible = 0
-let mode = 'auto',
-  detected = 'dark',
-  tile,
+let mode: Theme | 'auto' = 'auto',
+  detected: Theme = 'dark',
+  tile: Tile | null = null,
   serial = 63000,
-  pickerFrame
+  pickerFrame: ReturnType<typeof pickerView> | undefined
 const theme = () => (mode === 'auto' ? detected : mode)
 let footer = '',
   hoverLabel = ''
-function bar(row, s, hover = false) {
+function bar(row: number, s: string, hover = false) {
   if (row === stdout.rows && !hover) {
     footer = s
     hoverLabel = ''
@@ -52,11 +68,10 @@ function bar(row, s, hover = false) {
       '\x1b[0m',
   )
 }
-let list,
-  thread,
-  current,
-  browser,
-  index = null,
+let thread: Thread | null = null,
+  current: Session,
+  browser: Renderer | undefined,
+  index: number | null = null,
   notes = false
 let x = 0,
   y = 0,
@@ -64,22 +79,26 @@ let x = 0,
   w = 0,
   h = 0,
   scale = 2,
-  layout,
+  layout: Layout | undefined,
   cache = '',
   last = '',
   version = 0,
   working = false,
   done = false,
   missing = false
-let tabs = [],
+let tabs: (CodexTab | LocalDocument)[] = [],
   active = 0,
-  tabButtons = [],
-  pageView = null,
+  tabButtons: TabButton[] = [],
+  pageView: PageView | null = null,
   loading = false
-function notice(message) {
+function activeFile() {
+  const tab = tabs[active]
+  return !tab || tab.type === 'codex' ? null : tab
+}
+function notice(message: string) {
   if (!done) bar(stdout.rows, message)
 }
-function tabBar(pct, status) {
+function tabBar(pct: number, status: string) {
   tabButtons = []
   if (tabs.length <= 1)
     return bar(1, 'Codex  /  ' + status + '   ' + pct + '%   ' + current.title)
@@ -120,7 +139,7 @@ function tabBar(pct, status) {
   })
   write('\x1b[1;' + (1 + width * slots) + 'H ' + pct + '%')
 }
-function switchTab(id, anchor = '') {
+function switchTab(id: number, anchor = '') {
   if (!tabs[id] || loading) return
   if (tabs[active]) Object.assign(tabs[active], { x, y, last })
   active = id
@@ -128,32 +147,39 @@ function switchTab(id, anchor = '') {
   goal = null
   x = doc.x || 0
   y = doc.y || 0
-  last = doc.last ?? doc.text ?? ''
-  doc.anchor = anchor
-  if (doc.path && /^L\d+$/.test(anchor)) doc.highlight = anchor
+  if (doc.type === 'codex') last = doc.last ?? ''
+  else {
+    last = doc.last ?? doc.text ?? ''
+    doc.anchor = anchor
+    if (/^L\d+$/.test(anchor)) doc.highlight = anchor
+  }
   pageView = null
   draw()
 }
-function closeTab(id) {
+function closeTab(id: number) {
   if (!id || loading) return
   if (active === id) switchTab(id - 1)
   tabs.splice(id, 1)
   if (active > id) active--
   draw()
 }
-async function follow(href, page = 1, reload = false) {
+async function follow(link: string | LocalDocument, page = 1) {
   if (loading || !thread) return
   const origin = tabs[active]
   try {
-    const dest = reload ? { path: origin.path } : target(href, pageView.base)
-    if (dest.url) {
+    const reload = typeof link !== 'string'
+    const dest = reload
+      ? { path: link.path, anchor: link.highlight }
+      : target(link, pageView?.base ?? thread.cwd)
+    if ('url' in dest && dest.url !== undefined) {
       loading = true
       pointer()
       notice('Opening in browser...  ' + dest.url)
       await openWeb(dest.url)
       return
     }
-    if (!dest.path) {
+    if (dest.path === undefined) {
+      if (!layout) return
       const offset =
         layout.anchors[dest.anchor.toLowerCase()] ?? layout.anchors[dest.anchor]
       if (typeof offset !== 'number') throw Error('Heading not found')
@@ -161,7 +187,9 @@ async function follow(href, page = 1, reload = false) {
       y = offset
       return draw()
     }
-    let id = tabs.findIndex((tab) => tab.path === dest.path)
+    let id = tabs.findIndex(
+      (tab) => tab.type !== 'codex' && tab.path === dest.path,
+    )
     if (id < 0 || reload) {
       loading = true
       pointer()
@@ -172,15 +200,17 @@ async function follow(href, page = 1, reload = false) {
       else {
         cache = ''
         tabs[id] = doc
-        if (page !== origin.page) x = y = 0
+        if (reload && page !== link.page) x = y = 0
       }
       loading = false
     }
-    switchTab(id, reload ? origin.highlight : dest.anchor)
+    switchTab(id, dest.anchor)
   } catch (e) {
     notice(
       'Cannot open  ' +
-        (e.code === 'ENOENT' ? 'File not found' : e.message.split('\n')[0]),
+        (e instanceof Error && 'code' in e && e.code === 'ENOENT'
+          ? 'File not found'
+          : messageOf(e).split('\n')[0]),
     )
   } finally {
     loading = false
@@ -188,7 +218,7 @@ async function follow(href, page = 1, reload = false) {
   }
 }
 
-async function editFile(doc) {
+async function editFile(doc: LocalDocument) {
   if (!canEdit(editor, doc) || loading) return
   loading = true
   pointer()
@@ -197,7 +227,7 @@ async function editFile(doc) {
   try {
     await openNeovim(editor, doc)
   } catch (e) {
-    error = e.message.split('\n')[0]
+    error = messageOf(e).split('\n')[0]
   } finally {
     loading = false
   }
@@ -216,9 +246,9 @@ function menu() {
   thread = null
   draw()
 }
-function choose(item) {
+function choose(item: Session) {
   if (!item) return
-  tabs = [{ title: 'Codex' }]
+  tabs = [{ type: 'codex', title: 'Codex', x: 0, y: 0 }]
   active = 0
   pageView = null
   current = item
@@ -245,8 +275,17 @@ function resize() {
     (error, output) => {
       if (done || error || epoch !== resizeEpoch) return
       try {
-        const { cell_width_px, cell_height_px } = JSON.parse(output)
+        const size: unknown = JSON.parse(output)
         if (
+          !size ||
+          typeof size !== 'object' ||
+          !('cell_width_px' in size) ||
+          !('cell_height_px' in size)
+        )
+          return
+        const { cell_width_px, cell_height_px } = size
+        if (
+          typeof cell_width_px === 'number' &&
           cell_width_px >= 6 &&
           cell_width_px <= 32 &&
           cell_height_px === cell_width_px * 2 &&
@@ -262,8 +301,8 @@ function resize() {
   tile = null
   draw()
 }
-let pendingSearch
-function pickerAction(command, index) {
+let pendingSearch: NodeJS.Immediate | null = null
+function pickerAction(command: PickerCommand, index?: number) {
   switch (command) {
     case 'paint':
       return draw()
@@ -289,6 +328,8 @@ function pickerAction(command, index) {
       if (session) return choose(session)
       break
     }
+    default:
+      command satisfies never
   }
   draw()
 }
@@ -337,7 +378,7 @@ async function draw() {
       const showNote = !!note && index === null && (notes || !answers.length)
       const n =
         index === null ? answers.length - 1 : clamp(index, answers.length - 1)
-      const doc = active ? tabs[active] : null
+      const doc = activeFile()
       const base =
         doc?.base ?? (showNote ? thread.cwd : (thread.bases[n] ?? thread.cwd))
       const text = doc
@@ -362,7 +403,7 @@ async function draw() {
         doc?.highlight,
         text,
       ])
-      if (cache !== key) {
+      if (!browser || !layout || cache !== key) {
         if (!browser) bar(1, 'Codex  /  Starting renderer...')
         browser ??= await renderer()
         if (done) {
@@ -372,10 +413,7 @@ async function draw() {
         const previous = layout
         const next = await browser.layout(text, w, h, scale, font, palette, doc)
         if (done) return
-        if (
-          v !== version &&
-          (!thread || doc !== (active ? tabs[active] : null))
-        ) {
+        if (v !== version && (!thread || doc !== activeFile())) {
           cache = ''
           continue
         }
@@ -418,7 +456,7 @@ async function draw() {
         if (
           v !== version &&
           (!thread ||
-            doc !== (active ? tabs[active] : null) ||
+            doc !== activeFile() ||
             origin !== x ||
             renderedScale !== scale ||
             y < top ||
@@ -475,7 +513,7 @@ async function draw() {
       tabButtons = []
       tile = null
       write(clear)
-      bar(1, 'Error: ' + e.message)
+      bar(1, 'Error: ' + messageOf(e))
       bar(
         stdout.rows,
         hints(stdout.columns - 2, [
@@ -503,7 +541,7 @@ async function quit() {
   write(disable + clear + '\x1b[?25h\x1b[?1049l')
   await browser?.close()
 }
-function keypress(str, key) {
+function keypress(str: string | undefined, key: Key) {
   if (done) return
   goal = null
   if (key.ctrl && key.name === 'c') return quit()
@@ -517,15 +555,15 @@ function keypress(str, key) {
     return switchTab(
       (active + (key.shift ? -1 : 1) + tabs.length) % tabs.length,
     )
-  if (active) {
-    const doc = tabs[active]
+  const doc = activeFile()
+  if (doc) {
     if (str === 'n') return editFile(doc)
     if (str === 'w') return closeTab(active)
-    if (str === 'r') return follow('', doc.page, true)
+    if (str === 'r') return follow(doc, doc.page)
     if (str === '[' || str === ']') {
       if (doc.pages) {
         const page = doc.page + (str === '[' ? -1 : 1)
-        if (page >= 1 && page <= doc.pages) return follow('', page, true)
+        if (page >= 1 && page <= doc.pages) return follow(doc, page)
       }
       return
     }
@@ -561,7 +599,7 @@ function keypress(str, key) {
   else if (key.name === 'left' || key.name === 'right')
     x += key.name === 'left' ? -80 : 80
   else {
-    const dy = {
+    const scroll: Record<string, number> = {
       up: -48,
       down: 48,
       j: 48,
@@ -569,7 +607,8 @@ function keypress(str, key) {
       pageup: 32 - h,
       pagedown: h - 32,
       space: h - 32,
-    }[key.name]
+    }
+    const dy = scroll[key.name ?? '']
     if (!dy) return
     y += dy
   }
@@ -582,7 +621,7 @@ if (argv[2] === '--help') {
 if (!stdin.isTTY || !stdout.isTTY)
   throw Error('Run this command in a Rex terminal')
 const id = argv[2] === '--pick' ? null : argv[2] || process.env.CODEX_THREAD_ID
-list = new SessionPicker(sessions())
+const list = new SessionPicker(sessions())
 const match = id && list.items.find((item) => item.id === id)
 if (id && !match) throw Error('Session not found')
 write('\x1b[?1049h\x1b[?25l')
@@ -590,10 +629,10 @@ const keys = new PassThrough()
 emitKeypressEvents(keys)
 stdin.setRawMode(true)
 keys.on('keypress', keypress)
-let frame,
-  goal = null
+let frame: NodeJS.Timeout | undefined,
+  goal: number | null = null
 function animate() {
-  frame = null
+  frame = undefined
   if (done) return
   if (goal !== null) {
     const gap = goal - y
@@ -605,6 +644,7 @@ function animate() {
 }
 // Hover and click share one hit test against the last displayed frame.
 const trackPointer = pointerTracker(write, (col, row) => {
+  const doc = activeFile()
   if (
     !loading &&
     !done &&
@@ -612,9 +652,9 @@ const trackPointer = pointerTracker(write, (col, row) => {
     col >= 2 &&
     col <= editorHint.length + 1 &&
     footer.startsWith(editorHint) &&
-    canEdit(editor, tabs[active])
+    doc &&
+    canEdit(editor, doc)
   ) {
-    const doc = tabs[active]
     return { label: editorHint + '  ' + doc.path, run: () => editFile(doc) }
   }
   if (
@@ -646,7 +686,7 @@ const trackPointer = pointerTracker(write, (col, row) => {
     if (href) return { label: 'Open  ' + href, run: () => follow(href) }
   }
 })
-function pointer(col, row) {
+function pointer(col?: number, row?: number) {
   const action = trackPointer(col, row)
   const next = !thread && list.editing ? '' : (action?.label ?? '')
   // Keep a visible hover response on clients that ignore OSC 22.
@@ -656,7 +696,7 @@ function pointer(col, row) {
   }
   return action?.run
 }
-function mouse(button, col, row) {
+function mouse(button: number, col: number, row: number) {
   if (done) return
   const code = button & ~28
   const action = pointer(col, row)
@@ -675,7 +715,7 @@ function mouse(button, col, row) {
   frame ??= setTimeout(animate, 5)
 }
 let terminalColor = false
-function applyTheme(color) {
+function applyTheme(color: Theme) {
   if (done || detected === color) return
   detected = color
   if (mode === 'auto') draw()

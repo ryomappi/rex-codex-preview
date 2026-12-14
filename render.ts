@@ -1,17 +1,29 @@
-import { decorate } from './decorate.js'
+import { decorate } from './decorate.ts'
 import puppeteer from 'puppeteer-core'
-import MarkdownIt from 'markdown-it'
+import MarkdownIt, { type RendererRule } from 'markdown-it'
 import texmath from 'markdown-it-texmath'
 import katex from 'katex'
-import { codeBlock } from './code.js'
+import type { LinkRegion, LocalDocument } from './links.ts'
+import { codeBlock, type Theme } from './code.ts'
 import { readFileSync } from 'node:fs'
 
-const asset = (name) =>
+declare const mermaid: typeof import('mermaid').default
+declare module 'markdown-it' {
+  interface Env {
+    blocks?: Promise<string>[]
+    theme?: Theme
+  }
+}
+
+export type Renderer = Awaited<ReturnType<typeof renderer>>
+export type Layout = Awaited<ReturnType<Renderer['layout']>>
+
+const asset = (name: string) =>
   readFileSync(new URL('./node_modules/' + name, import.meta.url), 'utf8')
 const styles =
   asset('katex/dist/katex.min.css').replace(
     /url\(fonts\/([^)]*)\)/g,
-    (_, file) =>
+    (_, file: string) =>
       file.endsWith('.woff2')
         ? 'url(data:font/woff2;base64,' +
           readFileSync(
@@ -27,11 +39,12 @@ const md = new MarkdownIt({
   delimiters: ['dollars', 'brackets', 'gitlab'],
   katexOptions: { trust: false, maxSize: 20 },
 })
-function block(tokens, i, opts, env) {
+const block: RendererRule = (tokens, i, _opts, env) => {
   const { content, info } = tokens[i]
   const lang = info.trim().split(/\s/)[0]
   if (lang === 'mermaid')
     return '<figure><pre>' + md.utils.escapeHtml(content) + '</pre></figure>'
+  if (!env?.blocks || !env.theme) throw Error('Missing code block context')
   const id = env.blocks.push(codeBlock(content, lang, env.theme)) - 1
   return '<code-slot data-id="' + id + '"></code-slot>'
 }
@@ -39,7 +52,11 @@ md.renderer.rules.fence = block
 md.renderer.rules.code_block = block
 decorate(md)
 
-async function documentHTML(source, doc, theme) {
+async function documentHTML(
+  source: string,
+  doc: LocalDocument | null,
+  theme: Theme,
+) {
   const esc = md.utils.escapeHtml
   if (doc?.type === 'image')
     return '<img class="local" src="' + esc(doc.src) + '">'
@@ -61,12 +78,12 @@ async function documentHTML(source, doc, theme) {
       (doc.truncated ? '<p>Showing the first 2,000 entries</p>' : '')
     )
   if (doc?.type === 'source') return codeBlock(source, doc.lang, theme, true)
-  const env = { blocks: [], theme }
-  const html = md.render(source, env)
-  const blocks = await Promise.all(env.blocks)
+  const pending: Promise<string>[] = []
+  const html = md.render(source, { blocks: pending, theme })
+  const blocks = await Promise.all(pending)
   return html.replace(
     /<code-slot data-id="(\d+)"><\/code-slot>/g,
-    (_, id) => blocks[id],
+    (_, id: string) => blocks[Number(id)],
   )
 }
 export async function renderer() {
@@ -88,13 +105,13 @@ export async function renderer() {
     return {
       close: () => browser.close(),
       async layout(
-        source,
-        width,
-        height,
-        scale,
-        font,
-        theme = 'dark',
-        doc = null,
+        source: string,
+        width: number,
+        height: number,
+        scale: number,
+        font: number,
+        theme: Theme = 'dark',
+        doc: LocalDocument | null = null,
       ) {
         await page.setViewport({ width, height, deviceScaleFactor: scale })
         return page.evaluate(
@@ -109,7 +126,7 @@ export async function renderer() {
               themeVariables: { fontFamily: 'sans-serif' },
             })
 
-            const main = document.querySelector('main')
+            const main = document.getElementsByTagName('main')[0]
             main.style.transform = 'none'
             main.style.fontSize = font + 'px'
             main.innerHTML = html
@@ -131,23 +148,25 @@ export async function renderer() {
               }
             }
             await Promise.all(
-              [...main.querySelectorAll('img.local')].map((img) =>
-                img.decode(),
+              [...main.querySelectorAll<HTMLImageElement>('img.local')].map(
+                (img) => img.decode(),
               ),
             )
             await document.fonts.ready
-            const links = []
+            const links: LinkRegion[] = []
             for (const a of main.querySelectorAll('a[href],[data-target]')) {
               if (
                 a.closest('figure,svg') ||
                 (!a.matches('a') && a.closest('a'))
               )
                 continue
-              const href = a.getAttribute('href') ?? a.dataset.target
+              const href =
+                a.getAttribute('href') ?? a.getAttribute('data-target')
+              if (href === null) continue
               for (const { left, right, top, bottom } of a.getClientRects())
                 links.push({ href, left, right, top, bottom })
             }
-            const anchors = Object.create(null)
+            const anchors: Record<string, number> = Object.create(null)
             for (const node of main.querySelectorAll(
               'h1,h2,h3,h4,h5,h6,.ln[id]',
             )) {
@@ -178,21 +197,23 @@ export async function renderer() {
           doc?.highlight,
         )
       },
-      async shot(x, y, height) {
+      async shot(x: number, y: number, height?: number) {
         await page.evaluate(
           (x, y) =>
-            (document.querySelector('main').style.transform =
+            (document.getElementsByTagName('main')[0].style.transform =
               'translate(' + -x + 'px,' + -y + 'px)'),
           x,
           y,
         )
+        const viewport = page.viewport()
+        if (!viewport) throw Error('Missing preview viewport')
         return Buffer.from(
           await page.screenshot({
             type: 'png',
             fromSurface: true,
             ...(height
               ? {
-                  clip: { x: 0, y: 0, width: page.viewport().width, height },
+                  clip: { x: 0, y: 0, width: viewport.width, height },
                   captureBeyondViewport: true,
                 }
               : {}),

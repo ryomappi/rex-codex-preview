@@ -1,7 +1,18 @@
-import { codeToTokens, bundledLanguages } from 'shiki'
+import {
+  codeToTokens,
+  bundledLanguages,
+  type BundledLanguage,
+  type ThemedToken,
+} from 'shiki'
 import MarkdownIt from 'markdown-it'
 const { escapeHtml } = new MarkdownIt().utils
-function ink(color) {
+export type Theme = 'dark' | 'light'
+
+function isBundledLanguage(lang: string): lang is BundledLanguage {
+  return Object.hasOwn(bundledLanguages, lang)
+}
+
+function ink(color?: string) {
   return color === '#6A737D' ? '#929EAD' : color
 }
 
@@ -37,14 +48,19 @@ const aliases = new Map(
 
 // Tokenize the entire file to preserve multiline scopes, then build independent
 // rows. The gutter never inherits token colors and wrapped lines keep one number.
-export async function codeBlock(text, language, theme, source = false) {
+export async function codeBlock(
+  text: string,
+  language: string,
+  theme: Theme,
+  source = false,
+) {
   const key = language.toLowerCase()
   const lang = aliases.get(key) ?? key
   const value = text.replace(/\r\n?/g, '\n').replace(/\n$/, '')
-  let lines
-  if (value.length <= 250000 && Object.hasOwn(bundledLanguages, lang)) {
+  let lines: ThemedToken[][] | undefined
+  if (value.length <= 250000 && isBundledLanguage(lang)) {
     try {
-      lines = (await codeToTokens(value, { lang, theme: 'github-' + theme }))
+      lines = (await codeToTokens(value, { lang, theme: `github-${theme}` }))
         .tokens
     } catch {
       /* Preserve plain text if a grammar cannot be loaded. */
@@ -78,7 +94,7 @@ export async function codeBlock(text, language, theme, source = false) {
         : ''
       const indent = Math.min(
         12,
-        line.match(/^\s*/)[0].replace(/\t/g, '    ').length + 2,
+        (line.match(/^\s*/)?.[0] ?? '').replace(/\t/g, '    ').length + 2,
       )
       const change =
         lang === 'diff' && /^[+-]/.test(line)

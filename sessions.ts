@@ -2,10 +2,35 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
+
+type Metadata = {
+  cwd?: string
+  branch?: string
+  kind?: 'Agent' | 'Review' | ''
+}
+
+export type Session = Metadata & {
+  id: string
+  file: string
+  time: number
+  title: string
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readRow(line: string) {
+  try {
+    const row: unknown = JSON.parse(line)
+    if (record(row)) return row
+  } catch {}
+}
+
 const home = process.env.CODEX_HOME || join(homedir(), '.codex')
 const root = join(home, 'sessions')
 // Read only the first record. A rollout can contain hundreds of MB of tool output.
-export function metadata(file) {
+export function metadata(file: string): Metadata {
   let fd
   try {
     fd = fs.openSync(file, 'r')
@@ -18,8 +43,8 @@ export function metadata(file) {
       if (buffer.subarray(0, used).includes(10)) break
     }
     const end = buffer.subarray(0, used).indexOf(10)
-    const row = JSON.parse(buffer.toString('utf8', 0, end < 0 ? used : end))
-    if (row.type !== 'session_meta') return {}
+    const row = readRow(buffer.toString('utf8', 0, end < 0 ? used : end))
+    if (row?.type !== 'session_meta' || !record(row.payload)) return {}
     const { cwd, git, thread_source } = row.payload
     const kind =
       thread_source === 'guardian_review'
@@ -27,7 +52,12 @@ export function metadata(file) {
         : thread_source === 'subagent'
           ? 'Agent'
           : ''
-    return { cwd, branch: git?.branch, kind }
+    return {
+      cwd: typeof cwd === 'string' ? cwd : undefined,
+      branch:
+        record(git) && typeof git.branch === 'string' ? git.branch : undefined,
+      kind,
+    }
   } catch {
     return {}
   } finally {
@@ -35,18 +65,17 @@ export function metadata(file) {
   }
 }
 export function sessions() {
-  const titles = new Map()
+  const titles = new Map<string, string>()
   if (fs.existsSync(join(home, 'session_index.jsonl'))) {
     for (const line of fs
       .readFileSync(join(home, 'session_index.jsonl'), 'utf8')
       .split('\n')) {
-      try {
-        const { id, thread_name } = JSON.parse(line)
-        titles.set(id, thread_name)
-      } catch {}
+      const row = readRow(line)
+      if (typeof row?.id === 'string' && typeof row.thread_name === 'string')
+        titles.set(row.id, row.thread_name)
     }
   }
-  const result = []
+  const result: Session[] = []
   for (const path of fs.globSync('*/*/*/rollout-*.jsonl', { cwd: root })) {
     const id = path.slice(-42, -6)
     const file = join(root, path)
@@ -67,10 +96,20 @@ export function sessions() {
 
 // Follow complete JSONL records only. Never render tool output or reasoning.
 export class Thread {
-  constructor(file) {
+  readonly file: string
+  private ino?: number
+  private offset = 0
+  private pending = ''
+  private decoder = new StringDecoder()
+  answers: string[] = []
+  cwd = process.cwd()
+  bases: string[] = []
+  note = ''
+
+  constructor(file: string) {
     this.file = file
-    this.reset()
   }
+
   reset() {
     this.offset = 0
     this.pending = ''
@@ -80,9 +119,11 @@ export class Thread {
     this.bases = []
     this.note = ''
   }
+
   update() {
     const { ino, size } = fs.statSync(this.file)
-    if (ino !== this.ino || size < this.offset) this.reset()
+    if (this.ino !== undefined && (ino !== this.ino || size < this.offset))
+      this.reset()
     this.ino = ino
     if (size === this.offset) return
     const fd = fs.openSync(this.file, 'r')
@@ -101,29 +142,30 @@ export class Thread {
         const lines = (
           this.pending + this.decoder.write(buf.subarray(0, n))
         ).split('\n')
-        this.pending = lines.pop()
+        this.pending = lines.pop() ?? ''
         for (const line of lines) {
-          let row
-          try {
-            row = JSON.parse(line)
-          } catch {
-            continue
-          }
+          const row = readRow(line)
+          if (!record(row?.payload)) continue
           const p = row.payload
           if (
             (row.type === 'session_meta' || row.type === 'turn_context') &&
-            p?.cwd
+            typeof p.cwd === 'string' &&
+            p.cwd
           )
             this.cwd = p.cwd
           if (
             row.type !== 'response_item' ||
-            p?.type !== 'message' ||
-            p.role !== 'assistant'
+            p.type !== 'message' ||
+            p.role !== 'assistant' ||
+            !Array.isArray(p.content)
           )
             continue
           const text = p.content
-            .filter((c) => c.type === 'output_text')
-            .map((c) => c.text)
+            .flatMap((c: unknown) =>
+              record(c) && c.type === 'output_text' && typeof c.text === 'string'
+                ? [c.text]
+                : [],
+            )
             .join('\n')
             .replace(/<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/g, '')
             .trim()

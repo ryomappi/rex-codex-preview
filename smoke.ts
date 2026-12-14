@@ -1,4 +1,4 @@
-import { renderer } from './render.js'
+import { renderer } from './render.ts'
 import { writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const r = await renderer()
@@ -13,7 +13,7 @@ const source = [
   '~~~js\nconst x = 42\n~~~',
 ].join('\n\n')
 try {
-  for (const theme of ['dark', 'light']) {
+  for (const theme of ['dark', 'light'] as const) {
     const stats = await r.layout(source, 560, 320, 1, 16, theme)
     assert.ok(stats.links.some((l) => l.href === 'https://example.org'))
     assert.ok(stats.links.some((l) => l.href === 'src/main.ts:21'))
@@ -35,6 +35,12 @@ try {
       '"\n\nreturn message'
     const file = await r.layout(long, 360, 260, 1.75, 16, theme, {
       type: 'source',
+      text: long,
+      title: 'sample.ts',
+      path: '/sample.ts',
+      base: '/',
+      x: 0,
+      y: 0,
       lang: 'ts',
       highlight: 'L3',
     })

@@ -1,8 +1,10 @@
 import { basename } from 'node:path'
 import { homedir } from 'node:os'
+import type { Key } from 'node:readline'
+import type { Session } from './sessions.ts'
 
-const normalize = (s) => s.normalize('NFKC').toLowerCase()
-function shortPath(path) {
+const normalize = (s: string) => s.normalize('NFKC').toLowerCase()
+function shortPath(path = '') {
   const home = homedir()
   return path === home
     ? '~'
@@ -10,7 +12,7 @@ function shortPath(path) {
       ? '~' + path.slice(home.length)
       : path || 'Unknown folder'
 }
-function describe(item) {
+function describe(item: Session) {
   const date = new Date(item.time)
   const [month, day, hour, minute] = [
     date.getMonth() + 1,
@@ -37,28 +39,49 @@ function describe(item) {
   return { ...item, folder, project, stamp, search }
 }
 
+type SessionRow = ReturnType<typeof describe> & { group?: false }
+type FolderRow = {
+  group: true
+  id: string
+  folder: string
+  closed: boolean
+  count: number
+}
+export type Row = SessionRow | FolderRow
+export type PickerCommand =
+  | 'view'
+  | 'activate'
+  | 'paint'
+  | 'search'
+  | 'typing'
+  | 'agents'
+  | 'ignore'
+
 export class SessionPicker {
-  rows = []
+  items: SessionRow[] = []
+  rows: Row[] = []
+  count = 0
+  agentCount = 0
   tree = false
   all = false
   editing = false
   query = ''
-  collapsed = new Set()
+  collapsed = new Set<string>()
   selected = 0
   start = 0
-  constructor(items) {
+  constructor(items: Session[]) {
     this.reload(items)
   }
-  get row() {
+  get row(): Row | undefined {
     return this.rows[this.selected]
   }
-  reload(items, id = this.row?.id) {
+  reload(items: Session[], id = this.row?.id) {
     this.items = items.map(describe)
     this.agentCount = this.items.filter((i) => i.kind).length
     this.editing = false
     this.refresh(id)
   }
-  refresh(id) {
+  refresh(id?: string) {
     const terms = normalize(this.query).split(/\s+/).filter(Boolean)
     const matches = this.items.filter(
       (i) => (this.all || !i.kind) && terms.every((t) => i.search.includes(t)),
@@ -66,11 +89,7 @@ export class SessionPicker {
     this.count = matches.length
     this.rows = matches
     if (this.tree) {
-      const groups = new Map()
-      for (const item of matches) {
-        if (!groups.has(item.folder)) groups.set(item.folder, [])
-        groups.get(item.folder).push(item)
-      }
+      const groups = Map.groupBy(matches, (item) => item.folder)
       this.rows = []
       for (const [folder, children] of groups) {
         const closed = this.collapsed.has(folder)
@@ -93,7 +112,7 @@ export class SessionPicker {
       this.start = 0
     }
   }
-  setQuery(query) {
+  setQuery(query: string) {
     this.query = query
     this.collapsed.clear()
     this.refresh()
@@ -108,7 +127,7 @@ export class SessionPicker {
     this.all = !this.all
     this.refresh(this.row?.id)
   }
-  fold(close) {
+  fold(close: boolean) {
     const row = this.row
     if (!this.tree || !row) return
     if (close) this.collapsed.add(row.folder)
@@ -119,11 +138,18 @@ export class SessionPicker {
     const row = this.rows[index]
     if (!row) return
     this.selected = index
-    if (row.group) return this.fold(!row.closed)
+    if (row.group) {
+      this.fold(!row.closed)
+      return
+    }
     this.editing = false
     return row
   }
-  key(str, { name, ctrl, meta }, size) {
+  key(
+    str: string | undefined,
+    { name, ctrl, meta }: Key,
+    size = 1,
+  ): PickerCommand | undefined {
     if (name === 'tab') return 'view'
     if (name === 'return') return 'activate'
     if (name === 'escape' && (this.editing || this.query)) {
@@ -149,28 +175,29 @@ export class SessionPicker {
     }
     if (name === 'left' || name === 'right') this.fold(name === 'left')
     else {
-      const step = {
+      const steps: Record<string, number> = {
         up: -1,
         down: 1,
-        j: !this.editing && 1,
-        k: !this.editing && -1,
+        j: this.editing ? 0 : 1,
+        k: this.editing ? 0 : -1,
         pageup: -size,
         pagedown: size,
         home: -Infinity,
         end: Infinity,
-      }[name]
+      }
+      const step = name && steps[name]
       if (!step) return this.editing ? 'ignore' : undefined
       this.move(step)
     }
     return 'paint'
   }
-  move(step) {
+  move(step: number) {
     this.selected = Math.max(
       0,
       Math.min(this.rows.length - 1, this.selected + step),
     )
   }
-  visible(size) {
+  visible(size: number) {
     this.start = Math.max(
       0,
       Math.min(this.start, this.selected, this.rows.length - size),

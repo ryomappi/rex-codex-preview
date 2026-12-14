@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "smoke": "node smoke.js"
+    "test": "node --test *.test.ts",
+    "smoke": "node smoke.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "katex": "^0.19.1",
@@ -17,5 +18,10 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "type-fest": "^4.41.0",
+    "typescript": "~5.9.3"
   }
 }

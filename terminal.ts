@@ -2,10 +2,14 @@ import { StringDecoder } from 'node:string_decoder'
 export const enable = '\x1b[?1003h\x1b[?1006h\x1b[?2031h'
 export const disable = '\x1b]22;\x1b\\\x1b[?2031l\x1b[?1006l\x1b[?1003l'
 export const query = '\x1b]11;?\x07'
-export function inputParser(keys, mouse, theme) {
+export function inputParser(
+  keys: (text: string) => void,
+  mouse: (button: number, col: number, row: number) => void,
+  theme: (color: 'light' | 'dark' | null) => void,
+) {
   const decoder = new StringDecoder()
   let pending = ''
-  return (chunk) => {
+  return (chunk: string | Buffer) => {
     pending += typeof chunk === 'string' ? chunk : decoder.write(chunk)
     while (pending) {
       const match = pending.match(/^\x1b\[<(\d+);(\d+);(\d+)([Mm])/)
@@ -40,7 +44,7 @@ export function inputParser(keys, mouse, theme) {
     }
   }
 }
-export function upload(png, id) {
+export function upload(png: Buffer, id: number) {
   const b64 = png.toString('base64')
   let cmd = ''
   for (let i = 0; i < b64.length; i += 4096) {
@@ -56,7 +60,14 @@ export function upload(png, id) {
   }
   return cmd
 }
-export function place(id, top, width, height, cols, rows) {
+export function place(
+  id: number,
+  top: number,
+  width: number,
+  height: number,
+  cols: number,
+  rows: number,
+) {
   return (
     '\x1b[2;1H\x1b_Ga=p,q=2,C=1,i=' +
     id +
@@ -73,19 +84,22 @@ export function place(id, top, width, height, cols, rows) {
     ';\x1b\\'
   )
 }
-export function remove(id) {
+export function remove(id: number) {
   return '\x1b_Ga=d,d=I,i=' + id + ',q=2;\x1b\\'
 }
 
 // OSC 22 changes the mouse pointer independently of the terminal text cursor.
-export function pointerTracker(write, actionAt) {
-  let col,
-    row,
+export function pointerTracker<T>(
+  write: (text: string) => void,
+  actionAt: (col: number, row: number) => T | undefined,
+) {
+  let col: number | undefined,
+    row: number | undefined,
     pointing = false
   return function update(c = col, r = row) {
     col = c
     row = r
-    if (col === undefined) return
+    if (col === undefined || row === undefined) return
     const action = actionAt(col, row)
     if (Boolean(action) !== pointing) {
       pointing = Boolean(action)

@@ -64,9 +64,9 @@ Rex で **⌘⇧M** を押すか、コマンドパレットから **Codex Markdo
 
 macOS、Rex 1.0.1、Codex CLI 0.177.4、Node.js 24 以上、Google Chrome を想定しています。別の Chrome を使う場合は CHROME_PATH に実行ファイルを指定します。
 
-1. このディレクトリで `npm ci --ignore-scripts` を実行します。
-2. `mkdir -p ~/.local/bin ~/.config/rex` を実行し、`ln -s "$PWD/preview.js" ~/.local/bin/rex-preview` で登録します。
+1. このディレクトリで `npm ci --ignore-scripts` を実行します。Node.js が TypeScript を直接実行するため、ビルドは不要です。
+2. `mkdir -p ~/.local/bin ~/.config/rex` を実行し、`ln -s "$PWD/preview.ts" ~/.local/bin/rex-preview` で登録します。
 3. rex.lua の内容を ~/.config/rex/init.lua に一度だけ追加し、`rex config check` と `rex config reload` を実行します。キーを変更する場合は init.lua の rex.bind を編集します。
-4. `npm test` でログ処理を、`npm run smoke` で図と数式の描画を検証します。後者は sample.png と sample-light.png を更新します。
+4. `npm run typecheck` で型を、`npm test` でログ処理や端末操作を、`npm run smoke` で図と数式の描画を検証します。後者は sample.png と sample-light.png を更新します。
 
 解除する場合は init.lua から該当の rex.action と rex.bind を取り除いて `rex config reload` を実行し、~/.local/bin/rex-preview のシンボリックリンクを削除します。

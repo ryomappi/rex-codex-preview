@@ -1,8 +1,18 @@
-import { fit, hints } from './ui.js'
+import type { Row, SessionPicker } from './picker.ts'
+import { fit, hints, type Action } from './ui.ts'
 
-export const pageSize = (rows) => Math.max(1, rows - 4)
+type Line = {
+  text: string
+  style: 'bar' | 'normal' | 'muted' | 'accent'
+}
 
-function searchLine({ query, editing }, width) {
+type Target =
+  | { label: string; command: 'view' | 'agents' | 'search'; index?: never }
+  | { label: string; command: 'activate'; index: number }
+
+export const pageSize = (rows: number) => Math.max(1, rows - 4)
+
+function searchLine({ query, editing }: SessionPicker, width: number) {
   if (!editing) return query ? 'Search  ' + query : '/ Search sessions'
   const reversed = Array.from(query).reverse().join('')
   const tail = Array.from(fit(reversed, Math.max(1, width - 12)))
@@ -11,13 +21,13 @@ function searchLine({ query, editing }, width) {
   return 'Search  ' + (tail === query ? '' : '...') + tail + '|'
 }
 
-function emptyMessage(list) {
+function emptyMessage(list: SessionPicker) {
   if (list.query) return 'No matches. Try another search.'
   if (list.agentCount) return 'No chats. Select All to show agents.'
   return 'No sessions found.'
 }
 
-function entryLine(item, tree, width) {
+function entryLine(item: Row, tree: boolean, width: number) {
   if (item.group)
     return (item.closed ? '+ ' : '- ') + '(' + item.count + ') ' + item.folder
   const kind =
@@ -26,7 +36,7 @@ function entryLine(item, tree, width) {
   return (tree ? '  |  ' : '') + item.stamp + '  ' + project + kind + item.title
 }
 
-function details(item) {
+function details(item: Row | undefined) {
   if (!item) return ''
   if (item.group) return item.folder
   return [item.id.slice(-6), item.branch, item.folder]
@@ -34,7 +44,12 @@ function details(item) {
     .join('  ')
 }
 
-export function pickerView(list, columns, rows, mode) {
+export function pickerView(
+  list: SessionPicker,
+  columns: number,
+  rows: number,
+  mode: string,
+) {
   const width = columns - 2,
     size = pageSize(rows)
   const view = list.tree ? '[ Folders ]' : '[ Recent ]'
@@ -44,7 +59,7 @@ export function pickerView(list, columns, rows, mode) {
   const count = list.count + '/' + total + (width >= 49 ? ' sessions' : '')
   const entries = list.visible(size)
   const start = list.start
-  const lines = [
+  const lines: Line[] = [
     { text: header + '   ' + count, style: 'bar' },
     { text: searchLine(list, width), style: list.editing ? 'accent' : 'muted' },
   ]
@@ -60,7 +75,7 @@ export function pickerView(list, columns, rows, mode) {
       text: lines.length === 2 ? emptyMessage(list) : '',
       style: 'muted',
     })
-  const keys = list.editing
+  const keys: Action[] = list.editing
     ? ['clear', 'cancel', 'enter', 'view']
     : ['search', 'view', 'agents', 'enter', 'reload', 'theme', 'quit']
   lines.push(
@@ -68,7 +83,7 @@ export function pickerView(list, columns, rows, mode) {
     { text: hints(width, keys, mode), style: 'bar' },
   )
 
-  function hit(col, row) {
+  function hit(col: number, row: number): Target | undefined {
     if (row === 1) {
       if (col >= 2 && col <= view.length + 1)
         return { label: hints(width, ['view']), command: 'view' }

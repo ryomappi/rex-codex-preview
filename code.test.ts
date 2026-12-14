@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codeBlock } from './code.js'
+import { codeBlock } from './code.ts'
 
 test('file gutters stay independent of multiline syntax and blank lines', async () => {
   const src = '/* start\r\n * end */\r\n\r\nconst n = 1\r\n'
   const html = await codeBlock(src, 'ts', 'dark', true)
-  assert.equal(html.match(/class="code-row"/g).length, 4)
+  assert.equal(html.match(/class="code-row"/g)?.length, 4)
   assert.match(html, /id="L2">2<\/span><span class="code-body"/)
   assert.match(html, /color:#[A-Fa-f0-9]+">const</)
   assert.doesNotMatch(html, /\r/)

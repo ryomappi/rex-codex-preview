@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { target, openWeb, hit, loadFile } from './links.js'
-import { Thread } from './sessions.js'
+import { target, openWeb, hit, loadFile } from './links.ts'
+import { Thread } from './sessions.ts'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 test('web targets only go through the macOS default handler as one argument', async () => {
-  const calls = []
-  const launch = (...args) => calls.push(args)
+  const calls: [string, string[]][] = []
+  const launch = (...args: [string, string[]]) => calls.push(args)
   const url = 'https://example.org/path?a=1&b=2#heading'
   await openWeb(url, launch)
   for (const bad of [

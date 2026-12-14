@@ -23,7 +23,8 @@ const actions = {
   quit: 'q Quit',
 }
 
-export function hints(width, names, mode) {
+export type Action = keyof typeof actions
+export function hints(width: number, names: readonly Action[], mode?: string) {
   const parts = []
   for (const name of names) {
     const label =
@@ -38,20 +39,22 @@ export function hints(width, names, mode) {
 
 export const help = [
   'rex-preview [--pick | THREAD_ID]',
-  ...[
-    ['search', 'view', 'agents', 'clear', 'cancel'],
-    ['click', 'enter', 'sessions', 'reload', 'quit'],
-    ['scroll', 'zoom', 'reset', 'theme'],
-    ['answers', 'live', 'progress'],
-    ['tabs', 'close', 'pages', 'editor'],
-  ].map((group) => hints(Infinity, group)),
+  ...(
+    [
+      ['search', 'view', 'agents', 'clear', 'cancel'],
+      ['click', 'enter', 'sessions', 'reload', 'quit'],
+      ['scroll', 'zoom', 'reset', 'theme'],
+      ['answers', 'live', 'progress'],
+      ['tabs', 'close', 'pages', 'editor'],
+    ] satisfies Action[][]
+  ).map((group) => hints(Infinity, group)),
 ].join('\n')
 
-export function fit(text, limit, pad = 0) {
+export function fit(text: string, limit: number, pad = 0) {
   let result = '',
     used = 0
   for (const c of text.replace(/[\p{Cc}\p{Cf}]/gu, ' ')) {
-    const cells = c.codePointAt(0) > 127 ? 2 : 1
+    const cells = c.charCodeAt(0) > 127 ? 2 : 1
     if (used + cells > limit) break
     used += cells
     result += c

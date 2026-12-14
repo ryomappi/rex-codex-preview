@@ -6,7 +6,44 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stat, readFile, readdir } from 'node:fs/promises'
 const run = promisify(execFile)
 
-export function target(raw, base) {
+type Destination =
+  | { url: string; path?: never; anchor?: never }
+  | { anchor: string; path?: string; url?: never }
+
+export type LinkRegion = {
+  href: string
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+type Pagination = { page: number; pages: number }
+type Unpaged = { page?: never; pages?: never }
+type TextFile = { text: string; lang: string } & Unpaged
+
+export type LocalDocument = {
+  path: string
+  title: string
+  base: string
+  x: number
+  y: number
+  last?: string
+  anchor?: string
+  highlight?: string
+} & (
+  | ({ type: 'source' } & TextFile)
+  | ({ type: 'markdown' } & TextFile)
+  | ({ type: 'image'; src: string; text?: never } & (Pagination | Unpaged))
+  | ({
+      type: 'directory'
+      entries: { label: string; href: string }[]
+      truncated: boolean
+      text?: never
+    } & Unpaged)
+)
+
+export function target(raw: string, base: string): Destination {
   if (!raw || /[\x00-\x1f]/.test(raw)) throw Error('Invalid link')
   if (/^https?:\/\//i.test(raw)) {
     const url = new URL(raw)
@@ -37,12 +74,20 @@ export function target(raw, base) {
   if (path.startsWith('~/')) path = resolve(homedir(), path.slice(2))
   return { path: resolve(base, path), anchor }
 }
-export async function openWeb(url, launch = run) {
-  const parsed = target(url)
+export type Launch = (command: string, args: string[]) => unknown
+
+export async function openWeb(url: string, launch: Launch = run) {
+  const parsed = target(url, '.')
   if (!parsed.url) throw Error('Invalid URL')
   await launch('/usr/bin/open', [parsed.url])
 }
-export function hit(links, col, row, x, y) {
+export function hit(
+  links: readonly LinkRegion[],
+  col: number,
+  row: number,
+  x: number,
+  y: number,
+) {
   const px = x + (col - 0.5) * 8,
     py = y + (row - 1.5) * 16
   return links.find(
@@ -50,7 +95,7 @@ export function hit(links, col, row, x, y) {
       px >= left && px < right && py >= top && py < bottom,
   )?.href
 }
-export async function loadFile(path, page = 1) {
+export async function loadFile(path: string, page = 1): Promise<LocalDocument> {
   const info = await stat(path)
   const title = basename(path) || '/'
   const tab = { path, title, base: dirname(path), x: 0, y: 0 }
@@ -89,7 +134,19 @@ export async function loadFile(path, page = 1) {
       ],
       { timeout: 15000, maxBuffer: 24 * 1024 * 1024 },
     )
-    const { pages, image } = JSON.parse(stdout)
+    const result: unknown = JSON.parse(stdout)
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('pages' in result) ||
+      typeof result.pages !== 'number' ||
+      !Number.isSafeInteger(result.pages) ||
+      result.pages < page ||
+      !('image' in result) ||
+      typeof result.image !== 'string'
+    )
+      throw Error('Invalid PDF preview')
+    const { pages, image } = result
     return {
       ...tab,
       type: 'image',

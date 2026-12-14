@@ -1,18 +1,18 @@
 import { readFileSync } from 'node:fs'
-const icons = new Map()
-function icon(name) {
-  if (!icons.has(name))
-    icons.set(
-      name,
-      readFileSync(
-        new URL(
-          './node_modules/lucide-static/icons/' + name + '.svg',
-          import.meta.url,
-        ),
-        'utf8',
-      ),
-    )
-  return icons.get(name)
+import type { MarkdownIt, Token } from 'markdown-it'
+
+type InlineToken = Token & { badge?: string; prose?: boolean }
+const icons = new Map<string, string>()
+function icon(name: string) {
+  const cached = icons.get(name)
+  if (cached !== undefined) return cached
+  const path = new URL(
+    './node_modules/lucide-static/icons/' + name + '.svg',
+    import.meta.url,
+  )
+  const svg = readFileSync(path, 'utf8')
+  icons.set(name, svg)
+  return svg
 }
 const extensions = {
   'file-code':
@@ -29,10 +29,12 @@ const extensions = {
 }
 const types = new Map(
   Object.entries(extensions).flatMap(([k, v]) =>
-    v.split(' ').map((ext) => [ext, k]),
+    v.split(' ').map((ext): [string, string] => [ext, k]),
   ),
 )
-export function kind(value, linked = false) {
+export function kind(value: string, linked: true): string
+export function kind(value: string, linked?: boolean): string | null
+export function kind(value: string, linked = false) {
   if (/^mailto:|^[^\s@]+@[^\s@]+\.[a-z]+$/i.test(value)) return 'mail'
   if (/^https?:\/\//i.test(value)) {
     if (/^https?:\/\/github\.com\//i.test(value))
@@ -54,15 +56,16 @@ export function kind(value, linked = false) {
   if (/^(?:[⌘⌥⇧⌃]|(?:cmd|ctrl|alt|shift|option|command)\s*\+)/i.test(value))
     return 'keyboard'
   const path = value.replace(/[?#].*$/, '').replace(/:\d+(?::\d+)?$/, '')
-  const name = path.split(/[\\/]/).pop()
-  const ext = name.split('.').pop().toLowerCase()
+  const name = path.split(/[\\/]/).pop() ?? ''
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
   if (
     /^(?:\.env(?:\..*)?|\.gitignore|\.npmrc|Dockerfile|Makefile|Gemfile|CMakeLists.txt|LICENSE|README)$/i.test(
       name,
     )
   )
     return 'file-cog'
-  if (name.includes('.') && types.has(ext)) return types.get(ext)
+  const fileType = types.get(ext)
+  if (name.includes('.') && fileType) return fileType
   if (
     /^(?:~?\/|\.\.?\/|[a-z]:\\|file:\/\/)/i.test(path) ||
     /^[\w.-]+\/[\w./-]+$/.test(path)
@@ -70,12 +73,12 @@ export function kind(value, linked = false) {
     return !name || !name.includes('.') ? 'folder' : 'file'
   return linked ? 'link' : null
 }
-export function decorate(md) {
+export function decorate(md: MarkdownIt) {
   const validate = md.validateLink
   md.validateLink = (url) => /^file:\/\//i.test(url) || validate(url)
   md.linkify.set({ fuzzyLink: false })
   const rules = md.renderer.rules
-  const inline = rules.code_inline
+  const { code_inline: inline, fence, text } = rules
   rules.code_inline = (tokens, i, ...rest) => {
     const k = kind(tokens[i].content)
     const active =
@@ -95,15 +98,14 @@ export function decorate(md) {
   }
   rules.link_open = (tokens, i, opts, env, self) =>
     self.renderToken(tokens, i, opts) +
-    icon(kind(tokens[i].attrGet('href') || '', true))
+    icon(kind(String(tokens[i].attrGet('href') || ''), true))
   rules.image = (tokens, i) =>
     '<code data-target="' +
-    md.utils.escapeHtml(tokens[i].attrGet('src') || '') +
+    md.utils.escapeHtml(String(tokens[i].attrGet('src') || '')) +
     '">' +
     icon('image') +
     md.utils.escapeHtml(tokens[i].content || 'Image') +
     '</code>'
-  const fence = rules.fence
   rules.fence = (tokens, i, ...rest) => {
     const lang = tokens[i].info.trim().split(/\s/)[0]
     const source = fence(tokens, i, ...rest)
@@ -120,16 +122,15 @@ export function decorate(md) {
       '</div>'
     )
   }
-  const alerts = {
+  const alerts: Record<string, string> = {
     NOTE: 'info',
     TIP: 'lightbulb',
     IMPORTANT: 'circle-alert',
     WARNING: 'triangle-alert',
     CAUTION: 'octagon-alert',
   }
-  const text = rules.text
   rules.text = (tokens, i, ...rest) => {
-    const t = tokens[i]
+    const t: InlineToken = tokens[i]
     if (t.badge) return icon(t.badge) + md.utils.escapeHtml(t.content)
     // Only decorate standalone paths in prose, never code blocks, URLs or link labels.
     if (t.prose)
@@ -155,14 +156,15 @@ export function decorate(md) {
   md.core.ruler.after('inline', 'badges', (state) => {
     const ts = state.tokens
     for (const [i, t] of ts.entries()) {
-      if (t.type !== 'inline') continue
+      if (t.type !== 'inline' || !t.children) continue
+      const children: InlineToken[] = t.children
       let linked = false
-      for (const child of t.children) {
+      for (const child of children) {
         if (child.type === 'link_open') linked = true
         if (child.type === 'link_close') linked = false
         if (child.type === 'text') child.prose = !linked
       }
-      const first = t.children[0],
+      const first = children[0],
         parent = ts[i - 2]
       if (first?.type !== 'text') continue
       const alert = first.content.match(
@@ -172,8 +174,7 @@ export function decorate(md) {
         parent.attrSet('class', 'alert ' + alert[1])
         first.badge = alerts[alert[1]]
         first.content = first.content.replace(alert[0], alert[1] + '  ')
-        if (t.children[1]?.type === 'softbreak')
-          t.children[1].type = 'hardbreak'
+        if (children[1]?.type === 'softbreak') children[1].type = 'hardbreak'
       }
       const task = first.content.match(/^\[([ xX])\]\s+/)
       if (parent?.type === 'list_item_open' && task) {
